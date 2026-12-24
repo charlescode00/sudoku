@@ -216,6 +216,7 @@ const cellEls = [...$('cells').children];
 cellEls.forEach(el => el.addEventListener('animationend', e => { if (e.animationName === 'pop') el.classList.remove('pop'); }));
 const clock = () => { const t = G.t, p = x => String(x).padStart(2, '0'); return (t >= 3600 ? Math.floor(t / 3600) + ':' : '') + p(Math.floor(t / 60) % 60) + ':' + p(t % 60); };
 
+let shownHint = null, shownStage = 0; // 換頁或進下一段時，提示卡捲回最上面
 function draw() {
   document.documentElement.dataset.look = opt.dark ? 'dark' : 'light';
   const cand = S.candidates(G.v), pick = lit, full = H && H.stage === 2, step = full && H.kind === 'step';
@@ -277,6 +278,7 @@ function draw() {
   $('notetip').textContent = checking ? '紅色有誤' : '長按檢查';
 
   const show = !!H && !paused;
+  $('app').classList.toggle('hinting', show); // 手機版面靠它把數字鍵的位置讓給提示卡
   $('card').hidden = !show; $('tools').hidden = $('tip').hidden = $('auto').hidden = show;
   if (show) {
     [...$('path').children].forEach((li, i) => { li.className = i < H.lane ? 'past' : i === H.lane ? 'now' : ''; });
@@ -284,6 +286,7 @@ function draw() {
     $('pager').hidden = deck.length < 2;
     $('pageno').textContent = `提示 ${page + 1} / ${deck.length}`;
     $('hprev').disabled = page <= 0; $('hmore').disabled = page === deck.length - 1;
+    if (shownHint !== H || shownStage !== H.stage) { $('card').scrollTop = 0; shownHint = H; shownStage = H.stage; }
     $('ht').textContent = H.title;
     $('hx').textContent = H.stage === 1 ? H.where : H.text || H.where;
     $('idea').textContent = H.kind === 'step' && H.stage === 1 ? idea(H.name) : '';
@@ -319,7 +322,7 @@ async function copyCode() {
   box.focus(); box.select();
   let good = false;
   try { await navigator.clipboard.writeText(box.value); good = true; } catch { try { good = document.execCommand('copy'); } catch {} }
-  tell(good ? '已複製代碼。' : '代碼已選取，請按 Ctrl＋C 複製。');
+  tell(good ? '已複製代碼。' : matchMedia('(pointer:coarse)').matches ? '代碼已選取，請長按它再選「複製」。' : '代碼已選取，請按 Ctrl＋C 複製。');
 }
 
 // ── 事件 ──

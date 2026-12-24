@@ -5,7 +5,7 @@
 <title>數獨練習</title>
 <meta name="claude:search" content="A 9×9 sudoku game in Traditional Chinese with 1,200 puzzles in four difficulties and save codes: a short text string that restores a game when pasted back. The player fills cells, writes pencil notes, auto-fills candidates, checks notes for mistakes and gets step-by-step teaching hints from simple elimination to advanced chains. Dark navy board with yellow highlighter selection, or a light look with a white board on cobalt blue. Also called 數獨, number place, logic puzzle.">
 <meta name="description" content="9×9 數獨：1,200 題、智慧筆記、一步一步的教學提示，用代碼存讀檔。">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <style>
 :root{color-scheme:light dark;
@@ -23,7 +23,8 @@
 html,body{height:100%}
 body{margin:0;background:var(--field);color:var(--on);font:16px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif}
 button{font:inherit;font-weight:500;color:var(--keyink);border:2px solid var(--edge);border-radius:10px;background:var(--key);min-height:44px;padding:6px 10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
-button:hover:not(:disabled){filter:brightness(.93)}
+@media(hover:hover){button:hover:not(:disabled){filter:brightness(.93)}}
+button,.c{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 button:disabled{background:transparent;color:var(--soft);border:2px dashed var(--soft);opacity:.7;cursor:default}
 :focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
 .main{background:var(--yellow);color:var(--dark);border-color:var(--yellow);font-weight:700}
@@ -120,19 +121,62 @@ input[type=checkbox]:checked{background:light-dark(#0b3bd9,#0f9d5c)}input[type=c
 
 /* 棋盤區太窄時，筆記開關移到數字列下方，不擠壓數字鍵 */
 @container(max-width:600px){#pad{grid-template-columns:minmax(0,1fr);gap:6px}#note{grid-template:auto/auto auto auto;gap:10px}#note i{grid-row:auto}}
-@media(max-width:719px),(max-width:760px) and (min-height:461px),(max-aspect-ratio:9/8){
-#app{height:max(100%,520px);grid-template:"head" auto "play" minmax(0,1fr) "side" auto/minmax(0,1fr);gap:8px;padding:8px 10px}
-h1{font-size:24px}#info{font-size:14px}header{gap:4px 6px;flex-wrap:nowrap}header button{padding:6px 7px;font-size:14px;flex:none}#info{gap:0 8px}
-#side{max-height:44vh;position:relative}#auto{position:absolute;right:2px;bottom:2px;width:calc(33.3% - 4px);min-width:0}.two{padding-right:calc(33.3% + 2px)}#auto,.two button{font-size:13px;line-height:1.3;padding:4px}#tip{display:none}#tools{gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}#pad{grid-template-columns:minmax(0,1fr);gap:6px}#note{grid-template:auto/auto auto auto;gap:10px}#note i{grid-row:auto}
-#hint{grid-column:auto;min-height:44px}.two{grid-column:span 4;order:1}
-#nums{gap:4px}#nums button{font-size:22px}#frame{grid-template:16px minmax(0,1fr)/16px minmax(0,1fr)}.ruler{line-height:16px}
-#card{padding:10px 12px;gap:8px}#card p{line-height:1.5}
+
+/* ── 手機與直式視窗 ──
+   棋盤邊長 --b 只由視窗大小決定，開關提示時大小和位置都不變；提示卡出現時蓋在數字鍵和工具的位置。 */
+@media(max-width:760px),(max-aspect-ratio:9/8),(max-height:500px){
+:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+html,body{overscroll-behavior:none}
+#app{height:auto;min-height:100dvh;touch-action:manipulation}
+h1,#tip,.hinting #pad{display:none}
+#play,#tools,.two{display:contents}
+header{flex-wrap:nowrap;gap:6px}header button{flex:none;padding:4px 8px;font-size:14px}
+#info{gap:0 8px;font-size:14px;line-height:1.3}
+#room{grid-area:room;width:var(--b);height:var(--b)}
+#frame{grid-template:14px minmax(0,1fr)/14px minmax(0,1fr)}.ruler{font-size:12px;line-height:14px}
+#board{border-width:3px}.c.br{border-right-width:3px}.c.bb{border-bottom-width:3px}.n{inset:2%;font-size:3.4cqmin}
+#pad{grid-area:pad;max-width:none;margin:0;gap:6px}#nums{gap:4px}
+#side{grid-template-columns:repeat(12,minmax(0,1fr));display:grid;gap:6px;padding:0;overflow:visible}
+#side>button,#side #tools>button,.two button{grid-column:span 3;min-height:0;min-width:0;margin:0;align-self:stretch;padding:2px 4px}
+#side .two button,#side #auto{grid-column:span 4;order:1;font-size:13px;line-height:1.3;word-break:keep-all}
+/* 提示卡：標題和翻頁同一列，內文太長時在卡片裡捲動，按鈕固定在底部 */
+#card{grid-column:1/-1;display:grid;grid-template:auto auto auto minmax(0,1fr) auto/minmax(0,1fr) auto;gap:6px 8px;padding:8px 12px 0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#path,#hx,#idea,#act{grid-column:1/-1}#path{grid-row:1;font-size:12px;line-height:1.4}
+#card h2{grid-area:2/1;align-self:center;font-size:18px}#pager{grid-area:2/2;gap:4px;font-size:14px}
+#pager button{width:44px;height:44px;padding:0;font-size:0}#pager button::before{content:"‹";font-size:28px;line-height:1}#hmore::before{content:"›"!important}
+#hx{grid-row:3}#idea{grid-row:4}#card p{line-height:1.5}
+#act{grid-row:5;padding:4px 0 10px;background:var(--paper)}#act button{padding:4px 6px}
+.hinting #side{grid-template:minmax(0,1fr)/minmax(0,1fr);height:0;min-height:100%}
 }
-@media(max-width:479px){h1{display:none}}
-@media(max-height:460px) and (min-width:720px) and (min-aspect-ratio:9/8){
-#app{grid-template:"play head" auto "play side" minmax(0,1fr)/minmax(0,1fr) minmax(290px,46%);padding:6px 10px;gap:6px 12px}
-h1,#tip{display:none}#pad{grid-template-columns:minmax(0,1fr) 68px;gap:5px}#nums{gap:3px}#note{grid-template:auto auto/auto;justify-items:center;gap:0;padding:0}#note i{display:none}#note b{font-size:14px}#nums button{font-size:18px;min-height:40px}#play{gap:6px}header{gap:4px 8px}#info{font-size:13px}
+/* 直拿 */
+@media(max-width:760px) and (min-height:501px),(max-aspect-ratio:9/8){
+:root{--nh:clamp(46px,9dvh,76px);--th:clamp(44px,6.6dvh,58px);
+--free:calc(100dvh - var(--st) - var(--sb) - 94px - var(--nh) - 3*var(--th));
+--b:max(200px,min(100vw - 8px,var(--free)))}
+#app{grid-template:"head" 44px "room" auto "pad" 1fr "side" auto/minmax(0,1fr);gap:8px;padding:calc(6px + var(--st)) 4px calc(8px + var(--sb))}
+#app.hinting{grid-template:"head" 44px "room" auto "side" minmax(200px,1fr)/minmax(0,1fr)}
+header,#pad,#side{padding:0 6px}
+#room{justify-self:center;margin-top:calc(max(0px,var(--free) - var(--b))*.25)}
+#pad{grid-template:var(--nh) var(--th)/minmax(0,1fr);align-content:end}#nums button{font-size:clamp(22px,3.4dvh,30px)}
+#note{grid-template:auto/auto auto auto;gap:10px}#note i{grid-row:auto}
+#side{grid-auto-rows:var(--th)}#hint{font-size:18px}
 }
+@media(max-height:700px) and (min-height:501px) and (max-width:760px){#card{gap:3px 8px;padding-top:6px}#card h2{font-size:17px}#card p{font-size:15px;line-height:1.4}#pager button{height:36px;min-height:36px}#act{padding:2px 0 8px}}
+@media(max-width:359px){#card h2{font-size:15px}#pager{font-size:12px}header{gap:4px}header button{padding:4px 5px;font-size:13px}#info{font-size:12px;gap:0 5px}#nums{gap:2px}#nums small{font-size:12px}}
+/* 橫拿：棋盤占滿高度，其他全部放右邊 */
+@media(max-height:500px) and (min-aspect-ratio:1126/1000){
+:root{--b:max(200px,min(100dvh - 8px - var(--st) - var(--sb),100vw - 296px - var(--sl) - var(--sr)))}
+#app{grid-template:"room head" auto "room pad" minmax(78px,1fr) "room side" minmax(78px,1fr)/var(--b) minmax(0,1fr);gap:6px 12px;padding:calc(4px + var(--st)) calc(8px + var(--sr)) calc(4px + var(--sb)) calc(4px + var(--sl))}
+#app.hinting{grid-template:"room head" auto "room side" minmax(0,1fr)/var(--b) minmax(0,1fr)}
+#room{align-self:center}
+header{flex-wrap:wrap;gap:4px 6px}#info{flex:1 0 100%;font-size:13px;margin:0}header button{flex:1 1 0;min-height:40px;padding:2px;white-space:nowrap}
+/* 數字鍵排兩列，第十格放筆記開關，每格一樣大 */
+#pad{grid-template:repeat(2,minmax(0,1fr))/repeat(5,minmax(0,1fr));gap:4px}#nums{display:contents}
+#nums button{min-height:0;font-size:20px;line-height:1;padding:0;align-content:center}#nums small{font-size:12px;height:15px}
+#note{display:grid;grid-template:auto auto/auto;justify-items:center;min-height:0;gap:0;padding:0;white-space:normal;text-align:center}#note i{display:none}#note b{font-size:14px;line-height:1.2}#note span{font-size:12px}
+#side{grid-auto-rows:minmax(0,1fr)}#hint{font-size:16px}
+}
+@media(max-height:500px) and (max-width:759px) and (min-aspect-ratio:1126/1000){#note span{display:none}#note b{width:3em}#card{grid-template-rows:auto auto auto auto minmax(0,1fr) auto;gap:4px 8px}#card h2,#pager{grid-column:1/-1}#pager{grid-row:3}#pager button{height:38px;min-height:38px}#hx{grid-row:4}#idea{grid-row:5}#act{grid-row:6}#card p{font-size:15px;line-height:1.4}}
 </style>
 </head>
 <body>
