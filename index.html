@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>數獨練習</title>
+<meta name="claude:search" content="A 9×9 sudoku game in Traditional Chinese with 1,200 puzzles in four difficulties and save codes: a short text string that restores a game when pasted back. The player fills cells, writes pencil notes, auto-fills candidates, checks notes for mistakes and gets step-by-step teaching hints from simple elimination to advanced chains. White board on a cobalt blue field with yellow highlighter selection. Also called 數獨, number place, logic puzzle.">
+<meta name="description" content="9×9 數獨：1,200 題、智慧筆記、一步一步的教學提示，用代碼存讀檔。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--field:light-dark(#1b39b0,#060918);--on:#fff;--soft:light-dark(#eef2ff,#dbe2ff);
+--key:light-dark(#fff,#2c45c9);--keyink:light-dark(#0c1130,#fff);--edge:light-dark(#fff,#8ea2ff);
+--paper:light-dark(#fff,#0d1230);--ink:light-dark(#0c1130,#fff);--dark:#0c1130;
+--pen:light-dark(#0b3bd9,#62e0ff);--line:light-dark(#8792bd,#5f6eb8);--thick:light-dark(#0c1130,#eef1ff);
+--mark:#ffe14d;--peer:light-dark(#dfe6ff,#222b66);--same:light-dark(#9fb8ff,#4059f0);
+--red:light-dark(#c40d22,#ff8a92);--redbg:light-dark(#ffc4c9,#6b1024);--ok:light-dark(#a5eebf,#1d6f4a);--okink:light-dark(#07502a,#d4ffe5);
+--note:#3df09a;--small:light-dark(#7a3500,#ffd79a);--smallsel:#3b2c00;--yellow:#ffe14d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--field);color:var(--on);font:16px/1.6 "Noto Sans TC","Microsoft JhengHei",sans-serif}
+button{font:inherit;font-weight:500;color:var(--keyink);border:2px solid var(--edge);border-radius:10px;background:var(--key);min-height:44px;padding:6px 10px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:hover:not(:disabled){filter:brightness(.93)}
+button:disabled{background:transparent;color:var(--soft);border:2px dashed var(--soft);opacity:.7;cursor:default}
+:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+.main{background:var(--yellow);color:var(--dark);border-color:var(--yellow);font-weight:700}
+
+#app{height:100%;display:grid;gap:10px 28px;padding:12px max(16px,2vw);grid-template:"head head" auto "play side" minmax(0,1fr)/minmax(0,1fr) minmax(300px,370px)}
+header{grid-area:head;display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap}
+h1{font:800 32px/1.05 "M PLUS Rounded 1c","Noto Sans TC",sans-serif;margin:0}
+#info{display:flex;gap:4px 16px;color:var(--soft);font-variant-numeric:tabular-nums;margin-right:auto;flex-wrap:wrap}
+
+/* 棋盤：取可用寬高中較小的一邊，永遠是正方形 */
+#play{grid-area:play;container-type:inline-size;display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px}
+#room{container-type:size;display:grid;place-items:center}
+#frame{--s:min(100cqw,100cqh);width:var(--s);height:var(--s);display:grid;grid-template:22px minmax(0,1fr)/22px minmax(0,1fr)}
+.ruler{display:flex;color:var(--soft);font-size:14px;font-weight:700;line-height:22px}
+.ruler span{flex:1;display:grid;place-items:center}
+#cols{grid-column:2}#rows{flex-direction:column;grid-row:2}
+#board{position:relative;container-type:size;background:var(--paper);color:var(--ink);border:4px solid var(--thick);border-radius:6px;overflow:hidden}
+#cells{position:absolute;inset:0;display:grid;grid-template:repeat(9,minmax(0,1fr))/repeat(9,minmax(0,1fr))}
+.c{position:relative;border:0 solid var(--line);border-width:0 1px 1px 0;display:grid;place-items:center;cursor:pointer;font:500 7.4cqmin/1 "M PLUS Rounded 1c",sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.c:nth-child(9n){border-right:0}.c:nth-child(n+73){border-bottom:0}
+.c.br{border-right:4px solid var(--thick)}.c.bb{border-bottom:4px solid var(--thick)}
+.c.given{font-weight:800}.c:not(.given){color:var(--pen)}
+.c.peer{background:var(--peer)}.c.same{background:var(--same);box-shadow:inset 0 0 0 .5cqmin var(--pen)}.c.fresh{background:var(--ok);color:var(--okink);box-shadow:inset 0 0 0 .5cqmin var(--note)}.c.sel{background:var(--mark);color:var(--dark)}
+.c.bad{background:var(--redbg);color:var(--red)}.c.sel.bad{box-shadow:inset 0 0 0 .6cqmin var(--red)}
+.c.lost{background:var(--redbg);box-shadow:inset 0 0 0 .5cqmin var(--red)}
+.c.unit{background:var(--peer)}.c.focus{background:var(--mark);color:var(--dark)}
+.c:focus-visible{outline-offset:-3px;outline-color:var(--red)}
+.n{position:absolute;inset:3%;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);font-size:3.1cqmin;font-weight:800;color:var(--small)}
+.c.sel .n,.c.focus .n{color:var(--smallsel)}.c.lost .n{color:var(--ink)}
+.n i{font-style:normal;display:grid;place-items:center;border-radius:28%}
+.n i.hit{background:var(--same);color:var(--ink)}
+.n i.wrong,.n i.off{background:var(--red);color:var(--paper);font-weight:800}
+.n i.off{text-decoration:line-through}
+.n i.on{background:var(--ok);color:var(--okink);font-weight:800}
+.n i.fin{background:#1b39b0;color:#fff;font-weight:800}
+.c .want{color:var(--okink);background:var(--ok);border-radius:24%;width:74%;height:74%;display:grid;place-items:center;font-weight:800}
+#links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#links line{stroke:var(--red);stroke-width:.35;stroke-linecap:round}#links .weak{stroke-dasharray:.9 .9}
+.shake{animation:shake .4s}
+@keyframes shake{25%{transform:translateX(-1.2%)}50%{transform:translateX(1.2%)}75%{transform:translateX(-.7%)}}
+.c.pop{animation:pop .4s}
+@keyframes pop{0%{background:var(--note);color:var(--dark)}60%{background:var(--note);color:var(--dark)}}
+@media(prefers-reduced-motion:reduce){.shake,.pop{animation:none}}
+
+#pad{display:grid;grid-template-columns:minmax(0,1fr) 148px;gap:10px;width:100%;max-width:840px;margin:auto}
+#nums{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px}
+#nums button{position:relative;padding:4px 0;font:800 26px/1.1 "M PLUS Rounded 1c",sans-serif;display:grid;place-items:center}
+#nums button{white-space:nowrap}#nums small{font:500 13px/1.2 "Noto Sans TC",sans-serif;height:16px}
+#nums svg{width:18px;height:16px;fill:none;stroke:var(--yellow);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+#nums .done{background:transparent;color:var(--on);border-color:var(--soft)}
+/* 筆記模式：數字鍵和開關一起變綠 */
+#play.noting #nums button:not(.done){background:var(--note);border-color:var(--note);color:var(--dark)}
+#nums .lit,#play.noting #nums .lit{background:var(--yellow);border-color:var(--yellow);color:var(--dark)}#nums .lit svg{stroke:var(--dark)}
+#note{display:grid;grid-template:auto auto/auto auto;place-content:center;align-items:center;gap:0 8px;padding:2px 8px;line-height:1.3;white-space:nowrap;touch-action:none;background:transparent;color:var(--on);border:2px solid var(--on)}
+#note[aria-pressed=true]{background:var(--note);color:var(--dark);border-color:var(--note)}
+#note.checking{background:var(--red);border-color:var(--red);color:light-dark(#fff,#0c1130)}
+#note b{font-size:17px;font-weight:700}#note span{font-size:13px}
+#note i{grid-row:span 2;width:44px;height:24px;border-radius:12px;border:2px solid currentColor;padding:3px}
+#note i::before{content:"";display:block;width:14px;height:14px;border-radius:50%;background:currentColor}
+#note[aria-pressed=true] i::before{transform:translateX(20px)}
+
+#side{grid-area:side;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:2px}
+#tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.two{grid-column:span 3;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#hint{grid-column:span 3;min-height:52px;font-size:18px}
+#auto{margin-top:auto;align-self:flex-end;min-width:170px;flex:none}
+#tip{color:var(--soft);font-size:15px;margin:0}
+
+#card{background:var(--paper);color:var(--ink);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+#card h2{font-size:20px;line-height:1.3;margin:0}#card p{margin:0;overflow-wrap:anywhere}
+#path{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;list-style:none;margin:0;padding:0;font-size:13px;text-align:center}
+#path li{border-top:5px solid var(--line);padding-top:3px}
+#path .past{border-color:var(--pen)}#path .now{border-color:var(--red);font-weight:700}
+#act{display:flex;gap:8px;position:sticky;bottom:0}#act button{flex:1}#act button:not(.main){background:var(--peer);color:var(--ink);border-color:var(--line)}
+#hx{white-space:pre-line}#idea{font-size:15px}
+#pager{display:flex;align-items:center;justify-content:space-between;gap:8px}#pager b{white-space:nowrap}
+#pager button{background:var(--peer);color:var(--ink);border-color:var(--line);padding:4px 14px}
+
+dialog{max-height:calc(100% - 24px);overflow:auto;border:0;border-radius:16px;padding:20px;width:min(420px,calc(100% - 32px));background:var(--paper);color:var(--ink)}
+dialog::backdrop{background:#080c2899}
+dialog h2{margin:0 0 10px;font-size:22px;line-height:1.2}dialog p{margin:0 0 12px}
+dialog .levels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+dialog button{background:var(--peer);color:var(--ink);border-color:var(--line);width:100%}dialog .levels button{text-align:left;padding:10px 14px}dialog .levels small{display:block;font-size:13px}
+dialog .main{background:var(--yellow);color:var(--dark)}
+#savemsg{min-height:26px;margin:4px 0;font-weight:700}
+.code{margin-bottom:14px}dialog .code label{display:block;min-height:0;padding:0 0 4px;font-weight:700}
+textarea{display:block;width:100%;margin-bottom:8px;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:var(--field);color:var(--on);font:16px/1.4 ui-monospace,Consolas,monospace;word-break:break-all;resize:vertical}
+textarea::placeholder{color:var(--soft);opacity:.8}
+dialog label{display:flex;gap:12px;align-items:center;padding:8px 0;min-height:44px;cursor:pointer}
+dialog label span{flex:1}dialog label small{display:block;font-size:14px;line-height:1.4}
+input[type=checkbox]{appearance:none;flex:none;width:48px;height:28px;border-radius:14px;background:var(--line);margin:0;cursor:pointer;display:grid;align-items:center;padding:3px}
+input[type=checkbox]::before{content:"";width:22px;height:22px;border-radius:50%;background:#fff}
+input[type=checkbox]:checked{background:light-dark(#0b3bd9,#0f9d5c)}input[type=checkbox]:checked::before{transform:translateX(20px)}
+
+/* 棋盤區太窄時，筆記開關移到數字列下方，不擠壓數字鍵 */
+@container(max-width:600px){#pad{grid-template-columns:minmax(0,1fr);gap:6px}#note{grid-template:auto/auto auto auto;gap:10px}#note i{grid-row:auto}}
+@media(max-width:719px),(max-width:760px) and (min-height:461px),(max-aspect-ratio:9/8){
+#app{height:max(100%,520px);grid-template:"head" auto "play" minmax(0,1fr) "side" auto/minmax(0,1fr);gap:8px;padding:8px 10px}
+h1{font-size:24px}#info{font-size:14px}header{gap:4px 6px;flex-wrap:nowrap}header button{padding:6px 7px;font-size:14px;flex:none}#info{gap:0 8px}
+#side{max-height:44vh;position:relative}#auto{position:absolute;right:2px;bottom:2px;width:calc(33.3% - 4px);min-width:0}.two{padding-right:calc(33.3% + 2px)}#auto,.two button{font-size:13px;line-height:1.3;padding:4px}#tip{display:none}#tools{gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}#pad{grid-template-columns:minmax(0,1fr);gap:6px}#note{grid-template:auto/auto auto auto;gap:10px}#note i{grid-row:auto}
+#hint{grid-column:auto;min-height:44px}.two{grid-column:span 4;order:1}
+#nums{gap:4px}#nums button{font-size:22px}#frame{grid-template:16px minmax(0,1fr)/16px minmax(0,1fr)}.ruler{line-height:16px}
+#card{padding:10px 12px;gap:8px}#card p{line-height:1.5}
+}
+@media(max-width:479px){h1{display:none}}
+@media(max-height:460px) and (min-width:720px) and (min-aspect-ratio:9/8){
+#app{grid-template:"play head" auto "play side" minmax(0,1fr)/minmax(0,1fr) minmax(290px,46%);padding:6px 10px;gap:6px 12px}
+h1,#tip{display:none}#pad{grid-template-columns:minmax(0,1fr) 68px;gap:5px}#nums{gap:3px}#note{grid-template:auto auto/auto;justify-items:center;gap:0;padding:0}#note i{display:none}#note b{font-size:14px}#nums button{font-size:18px;min-height:40px}#play{gap:6px}header{gap:4px 8px}#info{font-size:13px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>數獨</h1>
+    <div id="info"><span id="lv"></span><span id="time"></span><span id="miss"></span></div>
+    <button id="pause">暫停</button>
+    <button id="new">新遊戲</button>
+    <button id="save">存讀檔</button>
+    <button id="set">設定</button>
+  </header>
+  <section id="play">
+    <div id="room"><div id="frame">
+      <div class="ruler" id="cols"></div><div class="ruler" id="rows"></div>
+      <div id="board"><div id="cells" role="grid" aria-label="數獨棋盤"></div><svg id="links" viewBox="0 0 90 90" aria-hidden="true"></svg></div>
+    </div></div>
+    <div id="pad"><div id="nums"></div>
+      <button id="note" aria-pressed="false"><i></i><b id="notelabel">筆記</b><span id="notetip"></span></button></div>
+  </section>
+  <aside id="side">
+    <div id="tools">
+      <button id="undo">復原</button><button id="redo">重做</button><button id="erase">清除</button>
+      <div class="two"><button id="smart">智慧筆記：這格</button><button id="smartall">智慧筆記：全部</button></div>
+      <button id="hint" class="main">提示</button>
+    </div>
+    <p id="tip">點下方數字會高亮盤面上所有相同的數字；先選一個空格再點，就會填入。<br>鍵盤：方向鍵移動、1–9 填入、Shift＋數字寫筆記、Backspace 清除、N 切換筆記（按住檢查）、H 提示、PageUp／PageDown 翻提示、A 自動填唯一、Ctrl＋Z 復原。</p>
+    <button id="auto" aria-live="polite">自動填唯一</button>
+    <div id="card" hidden aria-live="polite">
+      <ol id="path"><li>排除</li><li>寫筆記</li><li>筆記排除</li><li>進階推理</li></ol>
+      <div id="pager"><button id="hprev">上一個</button><b id="pageno"></b><button id="hmore">下一個</button></div>
+      <h2 id="ht"></h2><p id="hx"></p><p id="idea"></p>
+      <div id="act"><button id="hclose">關閉</button><button id="hall">全部寫好</button><button id="hnext" class="main"></button></div>
+    </div>
+  </aside>
+</div>
+
+<dialog id="dnew"><h2>選擇難度</h2><div class="levels" id="levels"></div>
+  <button id="restart">重玩這一題</button><p></p><button data-close>取消</button></dialog>
+<dialog id="dset"><h2>設定</h2>
+  <label><span>填錯就警示<small>一填錯，格子立刻變紅並記錄次數</small></span><input type="checkbox" id="o-alarm"></label>
+  <label><span>警示音效<small>填錯時發出短促的警示聲</small></span><input type="checkbox" id="o-sound"></label>
+  <label><span>自動清理筆記<small>打開時先清掉現有可排除的筆記，之後每填一個數字就自動清理</small></span><input type="checkbox" id="o-clean"></label>
+  <label><span>選格時標示相同數字<small>選到有數字的格子時，高亮盤面上所有相同的數字</small></span><input type="checkbox" id="o-same"></label>
+  <button data-close class="main">完成</button></dialog>
+<dialog id="dsave"><h2>存檔與讀檔</h2>
+  <div class="code"><label for="codeout">存檔代碼：複製後自己保存</label><textarea id="codeout" readonly rows="3" spellcheck="false"></textarea>
+  <button id="codecopy" class="main">複製代碼</button></div>
+  <div class="code"><label for="codein">讀檔：貼上代碼</label><textarea id="codein" rows="3" spellcheck="false" autocomplete="off" placeholder="SD1. 開頭的代碼"></textarea>
+  <button id="codeload">讀取代碼</button></div>
+  <p id="savemsg" role="status"></p>
+  <button id="codeback">回到讀檔前的那局</button><p></p>
+  <button data-close>關閉</button></dialog>
+<dialog id="dmsg"><h2 id="mt"></h2><p id="mx"></p><button data-close class="main" id="mb"></button></dialog>
+
+<script src="engine.js"></script>
+<script src="puzzles.js"></script>
+<script src="code.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
