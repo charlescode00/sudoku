@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-look="dark">
 <head>
 <meta charset="utf-8">
 <title>數獨練習</title>
-<meta name="claude:search" content="A 9×9 sudoku game in Traditional Chinese with 1,200 puzzles in four difficulties and save codes: a short text string that restores a game when pasted back. The player fills cells, writes pencil notes, auto-fills candidates, checks notes for mistakes and gets step-by-step teaching hints from simple elimination to advanced chains. White board on a cobalt blue field with yellow highlighter selection. Also called 數獨, number place, logic puzzle.">
+<meta name="claude:search" content="A 9×9 sudoku game in Traditional Chinese with 1,200 puzzles in four difficulties and save codes: a short text string that restores a game when pasted back. The player fills cells, writes pencil notes, auto-fills candidates, checks notes for mistakes and gets step-by-step teaching hints from simple elimination to advanced chains. Dark navy board with yellow highlighter selection, or a light look with a white board on cobalt blue. Also called 數獨, number place, logic puzzle.">
 <meta name="description" content="9×9 數獨：1,200 題、智慧筆記、一步一步的教學提示，用代碼存讀檔。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Noto+Sans+TC:wght@400;500;700&display=swap">
@@ -16,7 +16,8 @@
 --mark:#ffe14d;--peer:light-dark(#dfe6ff,#222b66);--same:light-dark(#9fb8ff,#4059f0);
 --red:light-dark(#c40d22,#ff8a92);--redbg:light-dark(#ffc4c9,#6b1024);--ok:light-dark(#a5eebf,#1d6f4a);--okink:light-dark(#07502a,#d4ffe5);
 --note:#3df09a;--small:light-dark(#7a3500,#ffd79a);--smallsel:#3b2c00;--yellow:#ffe14d}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* 配色由玩家在設定裡選，預設深色，不跟著系統變 */
+:root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -172,6 +173,7 @@ h1,#tip{display:none}#pad{grid-template-columns:minmax(0,1fr) 68px;gap:5px}#nums
 <dialog id="dnew"><h2>選擇難度</h2><div class="levels" id="levels"></div>
   <button id="restart">重玩這一題</button><p></p><button data-close>取消</button></dialog>
 <dialog id="dset"><h2>設定</h2>
+  <label><span>深色配色<small>關掉會換成藍底白棋盤的淺色配色</small></span><input type="checkbox" id="o-dark"></label>
   <label><span>填錯就警示<small>一填錯，格子立刻變紅並記錄次數</small></span><input type="checkbox" id="o-alarm"></label>
   <label><span>警示音效<small>填錯時發出短促的警示聲</small></span><input type="checkbox" id="o-sound"></label>
   <label><span>自動清理筆記<small>打開時先清掉現有可排除的筆記，之後每填一個數字就自動清理</small></span><input type="checkbox" id="o-clean"></label>

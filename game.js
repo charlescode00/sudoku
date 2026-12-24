@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id), S = Sudoku, bit = S.bit;
 const LEVELS = { easy: ['簡單', '排除法就能完成'], medium: ['中等', '排除較難找，偶爾要寫筆記'], hard: ['困難', '要用筆記排除'], expert: ['專家', '進階推理鏈'] };
 const KEY = 'sudoku-v1';
-const opt = { alarm: true, sound: true, clean: false, same: true };
+const opt = { dark: true, alarm: true, sound: true, clean: false, same: true };
 
 // 遊戲狀態（純 JSON，方便存檔）：p 題目、sol 答案、v 盤面、n 筆記遮罩、e 提示已證明排除的候選數
 // sel 選取的格（-1 為未選）、lit 高亮的數字（0 為無）
@@ -217,6 +217,7 @@ cellEls.forEach(el => el.addEventListener('animationend', e => { if (e.animation
 const clock = () => { const t = G.t, p = x => String(x).padStart(2, '0'); return (t >= 3600 ? Math.floor(t / 3600) + ':' : '') + p(Math.floor(t / 60) % 60) + ':' + p(t % 60); };
 
 function draw() {
+  document.documentElement.dataset.look = opt.dark ? 'dark' : 'light';
   const cand = S.candidates(G.v), pick = lit, full = H && H.stage === 2, step = full && H.kind === 'step';
   const has = (l, c, d) => l && l.some(x => x[0] === c && x[1] === d);
   const units = new Set(H?.kind === 'step' ? H.units.flatMap(u => S.UNITS[u]) : []);
