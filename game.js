@@ -155,9 +155,13 @@ const IDEAS = [
   [/隱性/, '幾個數字在某個區域裡只能放進同樣幾格時，那幾格就容不下別的數字。'],
   [/帶鰭/, '只看一個數字：幾條線的位置幾乎對齊，只多出一小塊「鰭」。分成「在鰭上」和「不在鰭上」兩種情況想，兩邊都排除的格子就能刪。'],
   [/X-Wing|Swordfish|Jellyfish/, '只看一個數字：幾條線上的位置剛好對齊時，交叉方向的其他格都可以排除。'],
+  [/W-Wing/, '找兩格剩下一模一樣的兩個數字，再找一條線把其中一個數字連起來。'],
   [/Wing/, '從中心格的每種可能出發，如果每條路都通往同一個數字，看得到所有終點的格子就不能是它。'],
+  [/BUG/, '空格幾乎都只剩兩個候選數時，找唯一剩三個的那格：在它的列、行、宮都出現三次的數字就是答案。'],
+  [/空矩形/, '只看一個數字：某一宮的位置排成十字時，宮外的一條線把其中一臂擋住，它就只能在另一臂。'],
   [/唯一矩形/, '正規題目只有一個答案，所以四個角不能形成可以互換的兩個數字。'],
   [/Skyscraper|Kite|Turbot|鏈/, '從「如果這格不是它」開始一路推下去，頭尾兩端至少有一個成立，就能排除兩端都影響到的候選數。'],
+  [/染色/, '兩種顏色一定一真一假。看得到兩種顏色的格子可以刪；同色的兩格互相看得到，那種顏色就全錯。'],
   [/反證/, '簡單的方法都用完時，假設一個候選數成立並往下推，推到矛盾就能刪掉它。'],
 ];
 const idea = name => IDEAS.find(([r]) => r.test(name))?.[1] || '';
@@ -174,15 +178,15 @@ function askHint() {
     // 要靠候選數才看得出來的技巧，先引導玩家把筆記寫好
     const first = blank.slice().sort((a, b) => S.count(r.k[a]) - S.count(r.k[b]))[0];
     const seen = first === undefined ? [] : [...new Set(S.PEERS[first].map(p => G.v[p]).filter(Boolean))].sort();
-    if (s.rank >= 4 && blank.length) H = {
+    if (s.level !== '基礎' && blank.length) H = {
       kind: 'notes', cells: [first], blank, stage: 1, lane: 1, title: '該寫筆記了', apply: '寫這一格',
       where: `只靠列、行、宮的排除，已經找不到能直接填的數字。下一步是把每格的可能寫下來。先從 ${S.cellName(first)} 開始，它還能放哪些數字？`,
       text: `${S.cellName(first)} 的同列、同行、同宮已經出現 ${seen.join('、')}，剩下的可能是 ${S.digits(r.k[first]).join('、')}，把它們寫成筆記。其他還有 ${blank.length - 1} 格沒寫，全部寫好才看得出筆記之間的線索。`,
     };
     else {
       // 筆記還沒寫齊時，只列出不靠筆記就看得出來的提示
-      deck = r.steps.filter(s => s.rank < 4 || !blank.length).map(s => ({
-        kind: 'step', ...s, k: r.k, e: r.elim, title: s.name, stage: 1, lane: s.rank < 4 ? 0 : s.rank < 9 ? 2 : 3,
+      deck = r.steps.filter(s => s.level === '基礎' || !blank.length).map(s => ({
+        kind: 'step', ...s, k: r.k, e: r.elim, title: s.name, stage: 1, lane: s.level === '基礎' ? 0 : s.level === '中階' ? 2 : 3,
         apply: s.set ? `填入 ${s.set[1]}` : `刪掉 ${S.cellName(s.off[0][0])} 的 ${s.off[0][1]}`,
       }));
       H = deck[0];
@@ -191,11 +195,44 @@ function askHint() {
   if (!deck.length) deck = [H];
   draw();
 }
-function turn(by) { const to = deck[deck.indexOf(H) + by]; if (H && to) { H = to; draw(); } }
+// 一鍵染色：先看目前高亮的數字，再來是有東西可刪的，最後是連得最長的。先只塗色，再按一次才指出能刪哪裡
+const HUES = ['藍', '橘'];
+function paint() {
+  stopFill(); fresh.clear();
+  if (G.done || paused) return;
+  if (G.v.some((x, c) => x && x !== G.sol[c])) { askHint(); return; }
+  const lost = G.n.flatMap((m, c) => m && !G.v[c] && !(m & bit(G.sol[c])) ? [c] : []);
+  const k = S.candidates(G.v).map((m, c) => m & ~G.e[c] & (G.n[c] || 511));
+  const names = cs => cs.map(S.cellName).join('、');
+  const sets = lost.length ? [] : S.colorings(k).sort((a, b) => (b.d === lit) - (a.d === lit) || !!b.off.length - !!a.off.length || b.color.size - a.color.size);
+  deck = sets.map(({ d, color, links, off, clash }) => {
+    const group = x => [...color.keys()].filter(c => color.get(c) === x), hue = c => HUES[color.get(c)];
+    const why = clash
+      ? `${names(clash)} 都是${hue(clash[0])}色，卻互相看得到，不可能都是 ${d}。所以整個${hue(clash[0])}色都不是 ${d}，全部可以刪；${HUES[1 - color.get(clash[0])]}色就全都是 ${d}。`
+      : off.map(c => {
+        const [a, b] = [0, 1].map(x => group(x).find(q => S.PEERS[c].includes(q)));
+        return `${S.cellName(c)} 同時看得到 ${S.cellName(a)}（藍）和 ${S.cellName(b)}（橘）。這兩格必有一個是 ${d}，所以 ${S.cellName(c)} 不能是 ${d}。`;
+      }).join('\n');
+    return {
+      kind: 'color', d, k, color, links, off: off.map(c => [c, d]), cells: off.filter(c => !color.has(c)), units: [], stage: 1, title: `染色：數字 ${d}`,
+      where: `藍：${names(group(0))}\n橘：${names(group(1))}\n其中一種顏色全是 ${d}，另一種全都不是。\n\n連法：從 ${S.cellName(links[0][0])} 塗藍開始\n`
+        + links.map(([a, b, u]) => `${S.unitName(u)}只剩 ${names([a, b])}，${S.cellName(b)} 塗${hue(b)}`).join('\n'),
+      text: why || `沒有格子同時看得到藍和橘，同色的格子也沒有互相看到。這組刪不了東西，換下一組看看。`,
+      apply: off.length ? `刪掉 ${names(off)} 的 ${d}` : '看下一組',
+    };
+  });
+  if (!deck.length) deck = [{ kind: 'none', stage: 2, title: lost.length ? '先修正筆記' : '目前沒有能染色的數字',
+    where: lost.length ? `有 ${lost.length} 格筆記漏了正確答案，染出來的顏色會不準。按住「筆記」鈕，紅色格子就是有誤的地方。` : '每個數字剛好剩 2 格的地方都連不起來。先填數字或整理筆記，再試一次。' }];
+  H = deck[0]; if (H.d) lit = H.d;
+  draw();
+}
+function turn(by) { const to = deck[deck.indexOf(H) + by]; if (H && to) { H = to; if (H.d) lit = H.d; draw(); } }
 function nextHint() {
   if (!H) return;
   if (H.stage === 1) { H.stage = 2; draw(); return; }
   const h = H;
+  if (h.kind === 'color' && !h.off.length) { turn(1); return; }
+  if (h.kind === 'color') change(() => h.off.forEach(([c, d]) => { G.e[c] |= bit(d); G.n[c] &= ~bit(d); }));
   if (h.kind === 'wrong') change(() => h.cells.forEach(c => (G.v[c] = 0)));
   if (h.kind === 'notes') smart(h.cells);
   if (h.kind === 'step') change(() => {
@@ -216,7 +253,7 @@ const cellEls = [...$('cells').children];
 cellEls.forEach(el => el.addEventListener('animationend', e => { if (e.animationName === 'pop') el.classList.remove('pop'); }));
 const clock = () => { const t = G.t, p = x => String(x).padStart(2, '0'); return (t >= 3600 ? Math.floor(t / 3600) + ':' : '') + p(Math.floor(t / 60) % 60) + ':' + p(t % 60); };
 
-let shownHint = null, shownStage = 0; // 換頁或進下一段時，提示卡捲回最上面
+let shownHint = null, shownStage = 0, listed = null; // 換頁或進下一段時，提示卡捲回最上面
 function draw() {
   document.documentElement.dataset.look = opt.dark ? 'dark' : 'light';
   const cand = S.candidates(G.v), pick = lit, full = H && H.stage === 2, step = full && H.kind === 'step';
@@ -224,6 +261,7 @@ function draw() {
   const units = new Set(H?.kind === 'step' ? H.units.flatMap(u => S.UNITS[u]) : []);
   // 第一段只標範圍，第二段才標出關鍵格
   const focus = new Set(!H || paused ? [] : H.stage === 1 ? (H.kind === 'step' && !H.units.length ? H.cells : []) : H.cells);
+  const dye = !paused && (H?.kind === 'color' || (step && H.color)) ? H : null;
   cellEls.forEach((el, c) => {
     const v = paused ? 0 : G.v[c], cl = el.classList, t = (k, on) => cl.toggle(k, !!on);
     const conflict = checking && G.n[c] && !v;
@@ -233,16 +271,18 @@ function draw() {
     t('sel', !H && c === sel); t('fresh', !H && !paused && fresh.has(c));
     t('bad', v && !given(c) && v !== G.sol[c] && (opt.alarm || (full && H.kind === 'wrong')));
     t('lost', conflict && !(G.n[c] & bit(G.sol[c])));
-    t('unit', !paused && units.has(c)); t('focus', focus.has(c));
+    t('blue', dye && dye.color.get(c) === 0); t('orange', dye && dye.color.get(c) === 1);
+    t('unit', !paused && units.has(c)); t('focus', focus.has(c) && !dye?.color.has(c));
     let notes = v || paused ? 0 : G.n[c];
     const shown = step && !v && H.cells.concat(H.off.map(x => x[0])).includes(c) && !H.set;
     if (shown) notes = H.k[c];
+    if (dye?.kind === 'color' && !v) notes |= dye.k[c] & bit(dye.d); // 還沒寫筆記的格子也看得到這個數字
     let html = '';
     if (step && H.set && H.set[0] === c) html = `<span class="want">${H.set[1]}</span>`;
     else if (v) html = v;
     else if (notes) html = '<div class="n">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => {
       if (!(notes & bit(d))) return '<i></i>';
-      const k = shown && has(H.off, c, d) ? 'off' : shown && has(H.fin, c, d) ? 'fin' : shown && has(H.on, c, d) ? 'on' : conflict && !(cand[c] & bit(d)) ? 'wrong' : !H && d === pick ? 'hit' : '';
+      const k = dye && d === dye.d && !v ? (full && has(dye.off, c, d) ? 'off' : dye.color.has(c) ? 'dyed' : 'plain') : shown && has(H.off, c, d) ? 'off' : shown && has(H.fin, c, d) ? 'fin' : shown && has(H.on, c, d) ? 'on' : conflict && !(cand[c] & bit(d)) ? 'wrong' : !H && d === pick ? 'hit' : '';
       return `<i class="${k}">${d}</i>`;
     }).join('') + '</div>';
     if (el.innerHTML !== String(html)) el.innerHTML = html;
@@ -252,10 +292,13 @@ function draw() {
   });
   // 推理鏈連線：實線＝必有一個成立，虛線＝不能同時成立
   const at = ([c, d]) => [S.colOf(c) * 10 + 2 + (d - 1) % 3 * 3, S.rowOf(c) * 10 + 2 + Math.floor((d - 1) / 3) * 3];
-  $('links').innerHTML = step && H.chain && !paused ? H.chain.slice(1).map((n, i) => {
-    const [x1, y1] = at(H.chain[i]), [x2, y2] = at(n);
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${i % 2 ? ' class="weak"' : ''}/>`;
-  }).join('') : '';
+  const line = (a, b, name) => { const [x1, y1] = at(a), [x2, y2] = at(b); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${name}"/>`; };
+  // 染色的連線兩端留空，不蓋住數字
+  const tie = (a, b, d) => {
+    const [x1, y1] = at([a, d]), [x2, y2] = at([b, d]), r = 1.9 / Math.hypot(x2 - x1, y2 - y1), x = (x2 - x1) * r, y = (y2 - y1) * r;
+    return `<line x1="${x1 + x}" y1="${y1 + y}" x2="${x2 - x}" y2="${y2 - y}" class="tie"/>`;
+  };
+  $('links').innerHTML = dye ? dye.links.map(([a, b]) => tie(a, b, dye.d)).join('') : step && H.chain && !paused ? H.chain.slice(1).map((n, i) => line(H.chain[i], n, i % 2 ? 'weak' : '')).join('') : '';
 
   // 數字列：放滿九個且彼此不衝突就打勾
   for (let d = 1; d <= 9; d++) {
@@ -271,7 +314,7 @@ function draw() {
   $('pause').textContent = paused ? '繼續' : '暫停'; $('pause').disabled = G.done;
   $('undo').disabled = off || !G.undo.length; $('redo').disabled = off || !G.redo.length;
   $('erase').disabled = off || given(sel) || !(G.v[sel] || G.n[sel]);
-  $('smart').disabled = off || sel < 0 || !!G.v[sel]; $('smartall').disabled = $('hint').disabled = $('auto').disabled = off;
+  $('smart').disabled = off || sel < 0 || !!G.v[sel]; $('smartall').disabled = $('hint').disabled = $('auto').disabled = $('paint').disabled = off;
   $('auto').textContent = run ? `停止（已填 ${fresh.size} 格）` : autoText || '自動填唯一';
   $('note').setAttribute('aria-pressed', noting); $('play').classList.toggle('noting', noting); $('note').classList.toggle('checking', checking);
   $('notelabel').textContent = checking ? '檢查中' : noting ? '筆記：開' : '筆記：關';
@@ -279,20 +322,22 @@ function draw() {
 
   const show = !!H && !paused;
   $('app').classList.toggle('hinting', show); // 手機版面靠它把數字鍵的位置讓給提示卡
-  $('card').hidden = !show; $('tools').hidden = $('tip').hidden = $('auto').hidden = show;
+  $('card').hidden = !show; $('tools').hidden = $('tip').hidden = $('corner').hidden = show;
   if (show) {
+    $('path').hidden = H.lane === undefined;
     [...$('path').children].forEach((li, i) => { li.className = i < H.lane ? 'past' : i === H.lane ? 'now' : ''; });
     const page = deck.indexOf(H);
     $('pager').hidden = deck.length < 2;
-    $('pageno').textContent = `提示 ${page + 1} / ${deck.length}`;
+    if (listed !== deck) { listed = deck; $('pageno').innerHTML = deck.map((x, i) => `<option value="${i}">${i + 1} / ${deck.length}　${x.title}</option>`).join(''); }
+    $('pageno').value = page;
     $('hprev').disabled = page <= 0; $('hmore').disabled = page === deck.length - 1;
     if (shownHint !== H || shownStage !== H.stage) { $('card').scrollTop = 0; shownHint = H; shownStage = H.stage; }
     $('ht').textContent = H.title;
     $('hx').textContent = H.stage === 1 ? H.where : H.text || H.where;
     $('idea').textContent = H.kind === 'step' && H.stage === 1 ? idea(H.name) : '';
-    $('hnext').hidden = H.kind === 'none';
+    $('hnext').hidden = H.kind === 'none' || (H.kind === 'color' && H.stage === 2 && !H.off.length && page === deck.length - 1);
     $('hall').hidden = H.kind !== 'notes' || H.stage === 1;
-    $('hnext').textContent = H.stage === 1 ? '看完整推理' : H.apply;
+    $('hnext').textContent = H.stage === 2 ? H.apply : H.kind === 'color' ? '看能刪哪裡' : '看完整推理';
   }
 }
 
@@ -346,7 +391,7 @@ const togglePause = on => { stopFill(); if (G.done) return; paused = on; H = nul
 const on = (id, f) => $(id).addEventListener('click', f);
 on('undo', () => travel('undo', 'redo')); on('redo', () => travel('redo', 'undo')); on('erase', erase);
 on('smart', () => smart([sel])); on('smartall', () => smart([...Array(81).keys()]));
-on('auto', autoFill); on('hint', askHint); on('hnext', nextHint); on('hprev', () => turn(-1)); on('hmore', () => turn(1)); on('hall', () => smart(H.blank)); on('hclose', () => { H = null; draw(); });
+on('auto', autoFill); on('paint', paint); on('hint', askHint); on('hnext', nextHint); on('hprev', () => turn(-1)); on('hmore', () => turn(1)); $('pageno').addEventListener('change', e => turn(e.target.value - deck.indexOf(H))); on('hall', () => smart(H.blank)); on('hclose', () => { H = null; draw(); });
 on('pause', () => togglePause(!paused));
 on('new', () => $('dnew').showModal()); on('set', () => $('dset').showModal());
 on('save', openCodes); on('codecopy', copyCode); on('codeload', () => loadCode($('codein').value)); on('codeback', () => loadCode(before()));
@@ -388,6 +433,7 @@ addEventListener('keydown', e => {
   else if (['Backspace', 'Delete', '0'].includes(e.key)) { e.preventDefault(); H = null; erase(); draw(); }
   else if (e.code === 'KeyH' && !e.repeat) H ? nextHint() : askHint();
   else if (H && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); turn(e.key === 'PageDown' ? 1 : -1); }
+  else if (e.code === 'KeyC' && !e.repeat) paint();
   else if (e.code === 'KeyA' && !e.repeat) autoFill();
   else if (e.key === 'Escape') { if (!H) sel = -1, lit = 0; H = null; draw(); }
 });

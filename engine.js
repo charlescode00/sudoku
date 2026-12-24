@@ -50,6 +50,7 @@ const Sudoku = (() => {
   // 步驟：name 技巧名、where 去哪裡找、text 完整推理、cells/units 要標示的格與單位、
   //       on 關鍵候選、off 要刪的候選、set 要填的 [格, 數字]、chain 鏈的節點
   const places = (k, u, d) => UNITS[u].filter(c => k[c] & bit(d));
+  const pairsOf = (k, d) => UNITS.flatMap((_, u) => { const p = places(k, u, d); return p.length === 2 ? [[p[0], p[1], u]] : []; }); // 剛好剩 2 格的地方
   const unitText = us => us.map(unitName).join('、');
 
   function placed(name, c, d, text, units, where, cells = []) {
@@ -260,6 +261,86 @@ const Sudoku = (() => {
     }
   }
 
+  // 唯一矩形的另外兩型：兩格只剩 a、b，另外兩格多了別的數字
+  function* uniqueRectRoof(v, k) {
+    for (let r1 = 0; r1 < 9; r1++) for (let r2 = 0; r2 < 9; r2++) for (let c1 = 0; c1 < 9; c1++) for (let c2 = 0; c2 < 9; c2++) {
+      if (r1 === r2 || c1 === c2) continue;
+      // 底 (f1,f2) 和頂 (t1,t2) 各在一條線上：r1 < r2 或 c1 < c2 決定方向，避免重複
+      for (const [f1, f2, t1, t2] of [...(c1 < c2 ? [[r1 * 9 + c1, r1 * 9 + c2, r2 * 9 + c1, r2 * 9 + c2]] : []), ...(r1 < r2 ? [[r1 * 9 + c1, r2 * 9 + c1, r1 * 9 + c2, r2 * 9 + c2]] : [])]) {
+        const m = k[f1], q = [f1, f2, t1, t2];
+        if (count(m) !== 2 || k[f2] !== m || [t1, t2].some(c => (k[c] & m) !== m || k[c] === m) || new Set(q.map(boxOf)).size !== 2) continue;
+        const ds = digits(m), extra = (k[t1] | k[t2]) & ~m;
+        const base = { name: '唯一矩形', cells: q, units: [], where: `${names(q)} 圍成一個矩形，留意候選數。` };
+        const rule = `${names(q)} 圍成矩形，如果四格都只剩 ${list(ds)}，兩個數字可以互換，題目就會有兩個答案。`;
+        if (count(extra) === 1 && k[t1] === k[t2]) {
+          const x = digits(extra)[0], off = PEERS[t1].filter(c => SEES[t2][c] && k[c] & extra);
+          if (off.length) yield { ...base, on: [[t1, x], [t2, x]], off: off.map(c => [c, x]), text: `${rule}所以 ${names([t1, t2])} 至少有一格是多出來的 ${x}，同時看得到這兩格的格子都不能是 ${x}。` };
+        }
+        for (const u of unitsOf(t1).filter(u => unitsOf(t2).includes(u))) for (const [a, b] of [ds, [ds[1], ds[0]]]) if (places(k, u, a).length === 2) yield {
+          ...base, units: [u], on: [[t1, a], [t2, a]], off: [[t1, b], [t2, b]],
+          text: `${rule}${unitName(u)}的 ${a} 只能放在 ${names([t1, t2])}，其中一格一定是 ${a}。如果另一格是 ${b}，就會變成可以互換的局面，所以這兩格都不能是 ${b}。`,
+        };
+      }
+    }
+  }
+
+  // BUG+1：全盤只有一格剩 3 個候選數，其他空格都剩 2 個
+  function* bugPlusOne(v, k) {
+    const open = [...Array(81).keys()].filter(c => !v[c]), three = open.filter(c => count(k[c]) !== 2);
+    if (three.length !== 1 || count(k[three[0]]) !== 3) return;
+    const c = three[0], d = digits(k[c]).find(x => unitsOf(c).every(u => places(k, u, x).length === 3));
+    if (!d) return;
+    // 拿掉這個數字後，每個數字在每個單位都剛好剩 2 格，才是會有兩個答案的局面
+    for (let u = 0; u < 27; u++) for (let x = 1; x <= 9; x++) {
+      const n = places(k, u, x).length - (x === d && unitsOf(c).includes(u) ? 1 : 0);
+      if (n && n !== 2) return;
+    }
+    yield { ...placed('BUG+1（全雙值）', c, d, `除了 ${cellName(c)}，每個空格都剛好剩 2 個候選數。${cellName(c)} 如果不是 ${d}，全盤就會變成每個數字都成對、可以整批互換的局面，題目不會只有一個答案。所以 ${cellName(c)} 是 ${d}。`, [], '數一數每個空格剩幾個候選數，只有一格和別人不一樣。') };
+  }
+
+  // W-Wing：兩格剩同樣的 x、y，中間有一條線的 x 剛好剩 2 格，各被其中一格看到
+  function* wWing(v, k) {
+    const two = [...Array(81).keys()].filter(c => count(k[c]) === 2);
+    for (const [a, b] of combos(two, 2)) {
+      if (k[a] !== k[b] || SEES[a][b]) continue;
+      const ds = digits(k[a]);
+      for (const [x, y] of [ds, [ds[1], ds[0]]]) {
+        const off = PEERS[a].filter(c => SEES[b][c] && k[c] & bit(y));
+        if (!off.length) continue;
+        for (const [p, q, u] of pairsOf(k, x)) for (const [s, t] of [[p, q], [q, p]]) {
+          if ([s, t].some(c => c === a || c === b) || !SEES[a][s] || !SEES[b][t]) continue;
+          yield {
+            name: 'W-Wing', cells: [a, s, t, b], units: [u], on: [[a, x], [a, y], [s, x], [t, x], [b, x], [b, y]], off: off.map(c => [c, y]),
+            where: `${names([a, b])} 都只剩 ${list(ds)}，看看有沒有一條線把它們連起來。`,
+            text: `${names([a, b])} 都只剩 ${list(ds)}。${unitName(u)}的 ${x} 只能放在 ${names([s, t])}：在 ${cellName(s)} 的話，${cellName(a)} 就是 ${y}；在 ${cellName(t)} 的話，${cellName(b)} 就是 ${y}。所以 ${names([a, b])} 至少有一格是 ${y}，同時看得到這兩格的格子都不能是 ${y}。`,
+          };
+        }
+      }
+    }
+  }
+
+  // 空矩形：一宮裡某數字排成十字（一列加一行），配上宮外剛好剩 2 格的一條線
+  function* emptyRect(v, k) {
+    for (let d = 1; d <= 9; d++) for (let box = 18; box < 27; box++) {
+      const p = places(k, box, d);
+      if (p.length < 3) continue;
+      for (const r of new Set(p.map(rowOf))) for (const l of new Set(p.map(colOf))) {
+        if (!p.every(c => rowOf(c) === r || colOf(c) === l) || p.every(c => rowOf(c) === r) || p.every(c => colOf(c) === l)) continue;
+        for (const [arm, stem] of [[r, 9 + l], [9 + l, r]]) for (const [x, y, u] of pairsOf(k, d)) for (const [s, t] of [[x, y], [y, x]]) {
+          // s 在十字的一臂上，t 和要刪的格子在另一條平行線上，要刪的格子又在另一臂上
+          if (u >= 18 || boxOf(s) === box - 18 || boxOf(t) === box - 18 || !UNITS[arm].includes(s) || UNITS[arm].includes(t) || UNITS[stem].includes(t)) continue;
+          const c = UNITS[stem].find(c => arm < 9 ? rowOf(c) === rowOf(t) : colOf(c) === colOf(t));
+          if (boxOf(c) === box - 18 || c === t || !(k[c] & bit(d))) continue;
+          yield {
+            name: '空矩形（Empty Rectangle）', cells: [...p, s, t], units: [box, u], on: [...p, s, t].map(c => [c, d]), off: [[c, d]],
+            where: `只看數字 ${d}，注意${unitName(box)}：它的位置排成十字。`,
+            text: `${unitName(u)}的 ${d} 只能放在 ${names([s, t])}。\n① 在 ${cellName(t)}：${cellName(c)} 看得到它，不能是 ${d}。\n② 在 ${cellName(s)}：${unitName(box)}的 ${d} 不能再放${unitName(arm)}，只能放${unitName(stem)}，${cellName(c)} 也就不能是 ${d}。`,
+          };
+        }
+      }
+    }
+  }
+
   // 交替推理鏈：從「A 不成立」出發，強鏈與弱鏈交替，走到「B 成立」，得到 A、B 至少一個成立
   function chain(sameDigit, maxNodes) {
     return function* (v, k) {
@@ -278,49 +359,50 @@ const Sudoku = (() => {
         }
         weak[n] = w; strong[n] = [...s];
       }
+      const inLine = (x, y) => rowOf(cOf(x)) === rowOf(cOf(y)) ? 'r' : colOf(cOf(x)) === colOf(cOf(y)) ? 'c' : 'b';
+      const shapeOf = path => { const a = inLine(path[0], path[1]), b = inLine(path[2], path[3]); return a === 'b' || b === 'b' ? 2 : a === b ? 0 : 1; };
       const linked = (a, b) => a !== b && (cOf(a) === cOf(b) || (dOf(a) === dOf(b) && SEES[cOf(a)][cOf(b)]));
-      // 從 a 出發找比 best 更短的鏈，找不到就回傳原本的 best
-      const search = (a, best) => {
-        // 狀態 = 節點*2 + (成立?1:0)
-        const from = new Map([[a * 2, -1]]);
-        let layer = [a * 2], len = 1;
-        while (layer.length && len < (best ? best.path.length : maxNodes + 1)) {
-          len++;
+      // 從每個起點走遍所有鏈，短的優先；結論已經被更短的鏈講過的就不再列
+      const found = [];
+      for (const a of nodes) {
+        const from = new Map([[a * 2, -1]]); // 狀態 = 節點*2 + (成立?1:0)
+        let layer = [a * 2];
+        for (let len = 2; layer.length && len <= maxNodes; len++) {
           const next = [];
           for (const st of layer) {
-            const n = st >> 1, isOn = st & 1;
-            for (const m of (isOn ? weak : strong)[n]) {
+            const isOn = st & 1;
+            for (const m of (isOn ? weak : strong)[st >> 1]) {
               const t = m * 2 + (isOn ? 0 : 1);
               if (from.has(t)) continue;
               from.set(t, st); next.push(t);
-              if (isOn || (best && len >= best.path.length) || len > maxNodes) continue;
+              if (isOn) continue;
               const off = m === a ? [] : nodes.filter(x => x !== a && x !== m && linked(x, a) && linked(x, m));
-              if (m !== a && !off.length) continue;
-              const path = [];
-              for (let q = t; q !== -1; q = from.get(q)) path.unshift(q >> 1);
-              best = { path, off, a, b: m };
+              if (m === a || off.length) found.push({ a, b: m, off, len, t, from });
             }
           }
           layer = next;
         }
-        return best;
-      };
-      // 先給全盤最短的一條；還要更多時，再列出各起點自己最短的鏈
-      const best = nodes.reduce((found, a) => search(a, found), null);
-      if (!best) return;
-      yield describe(best);
-      yield* nodes.map(a => search(a, null)).filter(Boolean).sort((x, y) => x.path.length - y.path.length).map(describe);
+      }
+      const told = new Set();
+      for (const x of found) {
+        x.path = [];
+        for (let q = x.t; q !== -1; q = x.from.get(q)) x.path.unshift(q >> 1);
+        x.ease = sameDigit ? (x.len === 4 ? shapeOf(x.path) : 0) : x.path.every(n => count(k[cOf(n)]) === 2) ? 0 : 1;
+      }
+      // 一樣長時，好認的形狀優先：摩天樓、雙線風箏、多寶魚；XY 鏈先於一般的鏈
+      for (const x of found.sort((p, q) => p.len - q.len || p.ease - q.ease)) {
+        const ends = x.a === x.b ? [-1 - x.a] : x.off;
+        if (ends.every(n => told.has(n))) continue;
+        ends.forEach(n => told.add(n));
+        yield describe(x);
+      }
 
       function describe({ path, off, a, b }) {
       const label = n => `${cellName(cOf(n))}=${dOf(n)}`;
       const one = path.every(n => dOf(n) === dOf(path[0]));
       const xy = !one && path.every(n => count(k[cOf(n)]) === 2);
-      const inLine = (x, y) => rowOf(cOf(x)) === rowOf(cOf(y)) ? 'r' : colOf(cOf(x)) === colOf(cOf(y)) ? 'c' : 'b';
       let name = one ? 'X 鏈（X-Chain）' : xy ? 'XY 鏈（XY-Chain）' : '交替推理鏈（AIC）';
-      if (one && path.length === 4) {
-        const e = inLine(path[0], path[1]) + inLine(path[2], path[3]);
-        name = e === 'rr' || e === 'cc' ? '摩天樓（Skyscraper）' : e === 'rc' || e === 'cr' ? '雙線風箏（2-String Kite）' : '多寶魚（Turbot Fish）';
-      }
+      if (one && path.length === 4) name = ['摩天樓（Skyscraper）', '雙線風箏（2-String Kite）', '多寶魚（Turbot Fish）'][shapeOf(path)];
       const story = path.map((n, i) => i % 2 ? `${label(n)}` : `${cellName(cOf(n))}≠${dOf(n)}`).join(' → ');
       const base = {
         name, units: [], cells: [...new Set(path.map(cOf))], on: path.map(n => [cOf(n), dOf(n)]), off: off.map(n => [cOf(n), dOf(n)]),
@@ -332,6 +414,49 @@ const Sudoku = (() => {
       }
     };
   }
+
+  // 染色法：沿著「剛好剩 2 格」的地方連線，相鄰兩格塗不同色。每個提示只畫出用得到的那一段，短的優先
+  function coloring(maxNodes) {
+    return function* (v, k) {
+      const found = [];
+      for (let d = 1; d <= 9; d++) {
+        const ties = pairsOf(k, d);
+        for (const start of new Set(ties.flatMap(t => [t[0], t[1]]))) {
+          const from = new Map([[start, null]]), queue = [start];
+          for (const a of queue) for (const [x, y, u] of ties) {
+            const b = x === a ? y : y === a ? x : -1;
+            if (b >= 0 && !from.has(b)) { from.set(b, [a, u]); queue.push(b); }
+          }
+          for (const b of queue) {
+            if (b <= start) continue;
+            const path = [b], links = [];
+            for (let p = from.get(b); p; p = from.get(p[0])) { links.unshift([p[0], path[0], p[1]]); path.unshift(p[0]); }
+            if (path.length < 3 || path.length > maxNodes) continue;
+            const clash = path.length % 2 === 1, evens = path.filter((_, i) => i % 2 === 0);
+            const off = clash ? (SEES[start][b] ? evens : []) : PEERS[start].filter(c => SEES[b][c] && k[c] & bit(d) && !path.includes(c));
+            if (off.length) found.push({ d, path, links, off, clash });
+          }
+        }
+      }
+      found.sort((a, b) => a.path.length - b.path.length);
+      for (const { d, path, links, off, clash } of found) {
+        const [a, b] = [path[0], path[path.length - 1]], color = new Map(path.map((c, i) => [c, i % 2]));
+        yield {
+          name: '染色法', d, color, links, cells: path, units: [], on: path.map(c => [c, d]), off: off.map(c => [c, d]),
+          where: `只看數字 ${d}。找出剛好剩 2 格的列、行、宮，這兩格必定一個是 ${d}、一個不是，把它們塗成不同色，再一路連下去。`,
+          text: `從 ${cellName(a)} 塗藍開始：\n${links.map(([, q, u], i) => `${unitName(u)}只剩 ${names(links[i].slice(0, 2))}，${cellName(q)} 塗${i % 2 ? '藍' : '橘'}`).join('\n')}\n`
+            + (clash ? `${names([a, b])} 都是藍色，卻互相看得到，不可能都是 ${d}，所以藍色全都不是 ${d}。`
+              : `一定有一種顏色全是 ${d}，所以 ${cellName(a)}（藍）和 ${cellName(b)}（橘）必有一個是 ${d}，同時看得到這兩格的格子都不能是 ${d}。`) + shape(path, links),
+        };
+      }
+    };
+  }
+  // 四格的染色就是這些有名字的形狀
+  const shape = (path, links) => {
+    if (path.length !== 4) return '';
+    const [a, b] = [links[0][2], links[2][2]].map(u => Math.floor(u / 9));
+    return a === 2 || b === 2 ? '' : `（這個形狀也叫${a === b ? '摩天樓' : '雙線風箏'}。）`;
+  };
 
   // 反證：假設某候選數成立，只用唯一餘數與摒除往下推，推到矛盾就刪掉它
   function* contradiction(v, k) {
@@ -382,12 +507,14 @@ const Sudoku = (() => {
   }
 
   const BOXES = [...Array(9).keys()].map(i => 18 + i), LINES = [...Array(18).keys()];
-  // 由易到難；提示永遠給目前盤面上最簡單的那一步
+  // 照人眼好不好觀察排：先看單一格子和一條線，再看只盯一個數字的形狀，再看只剩兩個候選數的格子，最後才是長鏈。
+  // 顯性組一眼看得到，所以排在同大小的隱性組和更大的組前面；提示照這個順序列出
   const TECHNIQUES = [
     ['基礎', fullHouse], ['基礎', hiddenSingle(BOXES)], ['基礎', hiddenSingle(LINES)], ['基礎', nakedSingle],
-    ['中階', locked], ['中階', nakedSet(2)], ['中階', hiddenSet(2)], ['中階', nakedSet(3)], ['中階', hiddenSet(3)],
-    ['進階', fish(2)], ['進階', chain(true, 4)], ['進階', wing(false)], ['進階', wing(true)], ['進階', uniqueRect],
-    ['進階', finned(2)], ['進階', fish(3)], ['進階', finned(3)], ['進階', nakedSet(4)], ['進階', hiddenSet(4)], ['進階', fish(4)],
+    ['中階', locked], ['中階', nakedSet(2)], ['中階', hiddenSet(2)], ['中階', nakedSet(3)],
+    ['進階', bugPlusOne], ['進階', fish(2)], ['進階', coloring(6)], ['進階', chain(true, 4)], ['進階', uniqueRect], ['進階', uniqueRectRoof],
+    ['進階', wing(false)], ['進階', hiddenSet(3)], ['進階', wing(true)], ['進階', wWing], ['進階', emptyRect], ['進階', nakedSet(4)],
+    ['進階', finned(2)], ['進階', fish(3)], ['進階', coloring(81)], ['進階', finned(3)], ['進階', hiddenSet(4)], ['進階', fish(4)],
     ['高階', chain(true, 12)], ['高階', chain(false, 16)], ['高階', contradiction],
   ];
 
@@ -396,51 +523,62 @@ const Sudoku = (() => {
     return null;
   }
 
-  // 兩步互不相干：用到的空格不重疊，而且做了其中一步不會動到另一步依據的候選數
-  const cellsOf = (v, s) => [...s.cells.filter(c => !v[c]), ...s.off.map(x => x[0])];
-  const usesOf = s => [...s.on, ...s.off];
-  const removes = (s, [c, d]) => s.set
-    ? (c === s.set[0] ? d !== s.set[1] : d === s.set[1] && SEES[c][s.set[0]])
-    : s.off.some(x => x[0] === c && x[1] === d);
-  const unrelated = (v, a, b) => {
-    const mine = cellsOf(v, a);
-    return !cellsOf(v, b).some(c => mine.includes(c)) && !usesOf(b).some(x => removes(a, x)) && !usesOf(a).some(x => removes(b, x));
-  };
-
-  // v 盤面、sol 答案、elim 已證明可刪的候選數、notes 玩家筆記、max 最多幾個提示。
-  // steps 由易到難：第一個是最簡單的下一步，其餘是和前面都不相干、可以同時進行的推理。
-  // 玩家筆記裡早就刪掉的東西不重複提示，直接當作已完成再往下找。
-  function hints(v, sol, elim, notes, max = 6) {
+  // v 盤面、sol 答案、elim 已證明可刪的候選數、notes 玩家筆記。
+  // steps 列出目前盤面上所有能走的下一步，由好觀察到難觀察；同一個結論只留最好懂的講法。
+  // 候選數以玩家筆記為準（漏掉答案的那格除外），所以提示和畫面一致，玩家刪掉的也不會重複提示。
+  function hints(v, sol, elim, notes) {
     const wrong = v.flatMap((x, c) => x && x !== sol[c] ? [c] : []);
     if (wrong.length) return { wrong, elim, steps: [] };
-    elim = elim.slice();
     const base = candidates(v);
-    search: for (;;) {
-      const k = base.map((m, c) => m & ~elim[c]), steps = [];
-      for (const [rank, [level, find]] of TECHNIQUES.entries()) {
-        if (find === contradiction && steps.length) break; // 反證法是最後手段，有別的路就不給
-        for (const s of find(v, k)) {
-          const step = { ...s, level, rank };
-          if (!s.set) {
-            const news = s.off.filter(([c, d]) => !notes[c] || notes[c] & bit(d));
-            if (!news.length) {
-              if (steps.length) continue;
-              s.off.forEach(([c, d]) => (elim[c] |= bit(d)));
-              continue search;
-            }
-            // 一次只走一小步：只刪一個候選數，其餘留給下一次提示
-            const [c, d] = news[0];
-            step.off = [news[0]];
-            step.text += `因此 ${cellName(c)} 不能是 ${d}，刪掉這個可能。`;
-          }
-          if (steps.every(x => unrelated(v, x, step))) steps.push(step);
-          if (steps.length === max) return { steps, elim, k };
+    const k = base.map((m, c) => m & ~elim[c] & (notes[c] & bit(sol[c]) ? notes[c] : ALL));
+    const steps = [], told = new Set(), key = ([c, d]) => c * 10 + d;
+    for (const [rank, [level, find]] of TECHNIQUES.entries()) {
+      if (find === contradiction && steps.length) break; // 反證法是最後手段，有別的路就不給
+      for (const s of find(v, k)) {
+        const ends = s.set ? [-key(s.set)] : s.off.filter(x => !told.has(key(x)) && !told.has(-key([x[0], sol[x[0]]])));
+        if (!ends.length || told.has(ends[0])) continue;
+        const step = { ...s, level, rank };
+        if (s.set) told.add(ends[0]);
+        else {
+          // 一次只走一小步：只刪一個候選數，其餘留給下一次提示
+          s.off.forEach(x => told.add(key(x)));
+          const [c, d] = ends[0];
+          step.off = [ends[0]];
+          step.text += `因此 ${cellName(c)} 不能是 ${d}，刪掉這個可能。`;
         }
+        steps.push(step);
       }
-      return { steps, elim, k };
     }
+    return { steps, elim: base.map((m, c) => m & ~k[c]), k };
   }
 
-  return { bit, count, digits, candidates, solve, findStep, hints, PEERS, UNITS, unitsOf, rowOf, colOf, boxOf, cellName };
+  // ── 一鍵染色 ─────────────────────────────────────────────
+  // 只看一個數字：某列、某行或某宮剛好剩 2 格時，兩格必定一真一假，塗成不同色並一路連下去。
+  // 回傳每一組：d 數字、color 格→0/1、links 連線 [從, 到, 單位]、off 可刪的格、clash 同色卻互相看得到的兩格
+  function colorings(k) {
+    const out = [];
+    for (let d = 1; d <= 9; d++) {
+      const ties = pairsOf(k, d);
+      const seen = new Set();
+      for (const [start] of ties) {
+        if (seen.has(start)) continue;
+        const color = new Map([[start, 0]]), links = [], queue = [start];
+        for (const a of queue) for (const [x, y, u] of ties) {
+          const b = x === a ? y : y === a ? x : -1;
+          if (b < 0 || color.has(b)) continue;
+          color.set(b, 1 - color.get(a)); links.push([a, b, u]); queue.push(b);
+        }
+        queue.forEach(c => seen.add(c));
+        if (queue.length < 3) continue; // 只有一對，連不起來
+        const clash = combos(queue, 2).find(([a, b]) => color.get(a) === color.get(b) && SEES[a][b]);
+        const off = clash ? queue.filter(c => color.get(c) === color.get(clash[0]))
+          : k.flatMap((m, c) => m & bit(d) && !color.has(c) && [0, 1].every(x => queue.some(q => color.get(q) === x && SEES[c][q])) ? [c] : []);
+        out.push({ d, color, links, off, clash });
+      }
+    }
+    return out;
+  }
+
+  return { bit, count, digits, candidates, solve, findStep, hints, colorings, unitName, PEERS, UNITS, unitsOf, rowOf, colOf, boxOf, cellName };
 })();
 if (typeof module !== 'undefined') module.exports = Sudoku;
