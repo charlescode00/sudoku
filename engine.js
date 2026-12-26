@@ -524,19 +524,25 @@ const Sudoku = (() => {
   }
 
   // v 盤面、sol 答案、elim 已證明可刪的候選數、notes 玩家筆記。
-  // steps 列出目前盤面上所有能走的下一步，由好觀察到難觀察；同一個結論只留最好懂的講法。
+  // steps 列出目前盤面上所有能走的下一步，由好觀察到難觀察。
   // 候選數以玩家筆記為準（漏掉答案的那格除外），所以提示和畫面一致，玩家刪掉的也不會重複提示。
   function hints(v, sol, elim, notes) {
     const wrong = v.flatMap((x, c) => x && x !== sol[c] ? [c] : []);
     if (wrong.length) return { wrong, elim, steps: [] };
     const base = candidates(v);
     const k = base.map((m, c) => m & ~elim[c] & (notes[c] & bit(sol[c]) ? notes[c] : ALL));
-    const steps = [], told = new Set(), key = ([c, d]) => c * 10 + d;
+    const steps = [], covers = [], told = new Set(), key = ([c, d]) => c * 10 + d;
     for (const [rank, [level, find]] of TECHNIQUES.entries()) {
       if (find === contradiction && steps.length) break; // 反證法是最後手段，有別的路就不給
-      for (const s of find(v, k)) {
-        const ends = s.set ? [-key(s.set)] : s.off.filter(x => !told.has(key(x)) && !told.has(-key([x[0], sol[x[0]]])));
-        if (!ends.length || told.has(ends[0])) continue;
+      // 同一招裡刪得多的先列
+      for (const s of [...find(v, k)].sort((a, b) => level === '進階' ? b.off.length - a.off.length : 0)) {
+        const useful = s.off.filter(x => !told.has(-key([x[0], sol[x[0]]]))), fresh = useful.filter(x => !told.has(key(x)));
+        // 看得出形狀的技巧：只有前面某一個推理已經涵蓋它全部的結論時才省略；長鏈則是結論都講過就省略，免得洗版
+        const cover = useful.map(key);
+        if (!s.set && (level === '高階' ? !fresh.length : !cover.length || covers.some(m => cover.every(x => m.has(x))))) continue;
+        const ends = s.set ? [-key(s.set)] : fresh.length ? fresh : useful;
+        if (s.set && told.has(ends[0])) continue;
+        if (!s.set) covers.push(new Set(s.off.map(key)));
         const step = { ...s, level, rank };
         if (s.set) told.add(ends[0]);
         else {
