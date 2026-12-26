@@ -578,13 +578,14 @@ const Sudoku = (() => {
     w: { name: 'W-Wing', level: '進階', easier: BASIC, find: wWing },
     xychain: { name: 'XY 鏈', level: '高階', easier: BASIC, find: beyond(xyChain, wing(false)) },
   };
-  // 目前盤面上有幾處這個技巧；刪的候選數完全重複的只算一處
+  // 目前盤面上有幾處這個技巧，算法和 hints 省略重複的規則一致，所以數字會等於提示列出的頁數
   function drillSpots(drill, v, k) {
-    const told = new Set();
+    const { level, find } = DRILLS[drill], told = new Set(), covers = [];
     let n = 0;
-    for (const s of DRILLS[drill].find(v, k)) {
-      const fresh = s.off.map(String).filter(x => !told.has(x));
-      if (fresh.length) { n++; fresh.forEach(x => told.add(x)); }
+    for (const s of [...find(v, k)].sort((a, b) => level === '進階' ? b.off.length - a.off.length : 0)) {
+      const off = s.off.map(String);
+      if (level === '高階' ? off.every(x => told.has(x)) : covers.some(m => off.every(x => m.has(x)))) continue;
+      n++; covers.push(new Set(off)); off.forEach(x => told.add(x));
     }
     return n;
   }
@@ -597,7 +598,7 @@ const Sudoku = (() => {
   }
 
   // v 盤面、sol 答案、elim 已證明可刪的候選數、notes 玩家筆記。
-  // steps 列出目前盤面上所有能走的下一步，由好觀察到難觀察；同一個結論只留最好懂的講法。
+  // steps 列出目前盤面上所有能走的下一步，由好觀察到難觀察。
   // 候選數以玩家筆記為準（漏掉答案的那格除外），所以提示和畫面一致，玩家刪掉的也不會重複提示。
   // drill：練習中的技巧，排在最前面
   function hints(v, sol, elim, notes, drill) {
@@ -607,12 +608,18 @@ const Sudoku = (() => {
     const k = view(v, sol, elim, notes);
     const order = [...TECHNIQUES.entries()];
     if (DRILLS[drill]) order.unshift([-1, [DRILLS[drill].level, DRILLS[drill].find]]);
-    const steps = [], told = new Set(), key = ([c, d]) => c * 10 + d;
+    const steps = [], covers = [], told = new Set(), key = ([c, d]) => c * 10 + d;
     for (const [rank, [level, find]] of order) {
       if (find === contradiction && steps.length) break; // 反證法是最後手段，有別的路就不給
-      for (const s of find(v, k)) {
-        const ends = s.set ? [-key(s.set)] : s.off.filter(x => !told.has(key(x)) && !told.has(-key([x[0], sol[x[0]]])));
-        if (!ends.length || told.has(ends[0])) continue;
+      // 同一招裡刪得多的先列
+      for (const s of [...find(v, k)].sort((a, b) => level === '進階' ? b.off.length - a.off.length : 0)) {
+        const useful = s.off.filter(x => !told.has(-key([x[0], sol[x[0]]]))), fresh = useful.filter(x => !told.has(key(x)));
+        // 看得出形狀的技巧：只有前面某一個推理已經涵蓋它全部的結論時才省略；長鏈則是結論都講過就省略，免得洗版
+        const cover = useful.map(key);
+        if (!s.set && (level === '高階' ? !fresh.length : !cover.length || covers.some(m => cover.every(x => m.has(x))))) continue;
+        const ends = s.set ? [-key(s.set)] : fresh.length ? fresh : useful;
+        if (s.set && told.has(ends[0])) continue;
+        if (!s.set) covers.push(new Set(s.off.map(key)));
         const step = { ...s, level, rank };
         if (s.set) told.add(ends[0]);
         else {
