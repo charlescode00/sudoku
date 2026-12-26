@@ -392,7 +392,7 @@ const Sudoku = (() => {
       // 一樣長時，好認的形狀優先：摩天樓、雙線風箏、多寶魚；XY 鏈先於一般的鏈
       for (const x of found.sort((p, q) => p.len - q.len || p.ease - q.ease)) {
         const ends = x.a === x.b ? [-1 - x.a] : x.off;
-        if (ends.every(n => told.has(n))) continue;
+        if (maxNodes > 4 && ends.every(n => told.has(n))) continue; // 四格的形狀好認，全部列出，由 hints 判斷要不要省略
         ends.forEach(n => told.add(n));
         yield describe(x);
       }
