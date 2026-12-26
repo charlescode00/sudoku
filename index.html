@@ -113,6 +113,10 @@ dialog h2{margin:0 0 10px;font-size:22px;line-height:1.2}dialog p{margin:0 0 12p
 dialog .levels{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
 dialog button{background:var(--peer);color:var(--ink);border-color:var(--line);width:100%}dialog .levels button{text-align:left;padding:10px 14px}dialog .levels small{display:block;font-size:13px}
 dialog .main{background:var(--yellow);color:var(--dark)}
+#practice small{display:block;font-size:13px;font-weight:500}
+dialog .ptitle{padding:0;min-height:0;font-weight:700}#pkey{width:100%;height:48px;margin:4px 0 10px;padding:0 10px;font:inherit;font-weight:700;color:var(--ink);background:var(--paper);border:2px solid var(--line);border-radius:10px;cursor:pointer}
+#pidea{min-height:78px}.ptip{font-size:14px}#plist [aria-current]{border-color:var(--pen);border-width:3px}
+#spots.some{color:var(--yellow);font-weight:700}
 #savemsg{min-height:26px;margin:4px 0;font-weight:700}
 .code{margin-bottom:14px}dialog .code label{display:block;min-height:0;padding:0 0 4px;font-weight:700}
 textarea{display:block;width:100%;margin-bottom:8px;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:var(--field);color:var(--on);font:16px/1.4 ui-monospace,Consolas,monospace;word-break:break-all;resize:vertical}
@@ -160,6 +164,8 @@ header{flex-wrap:nowrap;gap:6px}header button{flex:none;padding:4px 8px;font-siz
 #app{grid-template:"head" 44px "room" auto "pad" 1fr "side" auto/minmax(0,1fr);gap:8px;padding:calc(6px + var(--st)) 4px calc(8px + var(--sb))}
 #app.hinting{grid-template:"head" 44px "room" auto "side" minmax(200px,1fr)/minmax(0,1fr)}
 header,#pad,#side{padding:0 6px}
+/* 練習時標題列放技巧名和目前有幾處，窄畫面先收起時間和錯誤數 */
+#info.drill #lv span,#info.drill #time,#info.drill #miss{display:none}
 #room{justify-self:center;margin-top:calc(max(0px,var(--free) - var(--b))*.25)}
 #pad{grid-template:var(--nh) var(--th)/minmax(0,1fr);align-content:end}#nums button{font-size:clamp(22px,3.4dvh,30px)}
 #note{grid-template:auto/auto auto auto;gap:10px}#note i{grid-row:auto}
@@ -187,7 +193,7 @@ header{flex-wrap:wrap;gap:4px 6px}#info{flex:1 0 100%;font-size:13px;margin:0}he
 <div id="app">
   <header>
     <h1>數獨</h1>
-    <div id="info"><span id="lv"></span><span id="time"></span><span id="miss"></span></div>
+    <div id="info"><span id="lv"></span><span id="spots" hidden></span><span id="time"></span><span id="miss"></span></div>
     <button id="pause">暫停</button>
     <button id="new">新遊戲</button>
     <button id="save">存讀檔</button>
@@ -219,7 +225,13 @@ header{flex-wrap:wrap;gap:4px 6px}#info{flex:1 0 100%;font-size:13px;margin:0}he
 </div>
 
 <dialog id="dnew"><h2>選擇難度</h2><div class="levels" id="levels"></div>
+  <button id="practice" class="main">技巧練習區<small>挑一個技巧，用特選盤面反覆練</small></button><p></p>
   <button id="restart">重玩這一題</button><p></p><button data-close>取消</button></dialog>
+<dialog id="dprac"><h2>技巧練習區</h2>
+  <label for="pkey" class="ptitle">選擇技巧</label><select id="pkey"></select>
+  <p id="pidea"></p><div class="levels" id="plist"></div>
+  <p class="ptip">筆記已經寫好，打開就能找。只靠基本方法和這個技巧就能解完整題。</p>
+  <button id="pback">回新遊戲</button><p></p><button data-close>取消</button></dialog>
 <dialog id="dset"><h2>設定</h2>
   <label><span>深色配色<small>關掉會換成藍底白棋盤的淺色配色</small></span><input type="checkbox" id="o-dark"></label>
   <label><span>填錯就警示<small>一填錯，格子立刻變紅並記錄次數</small></span><input type="checkbox" id="o-alarm"></label>
@@ -239,6 +251,7 @@ header{flex-wrap:wrap;gap:4px 6px}#info{flex:1 0 100%;font-size:13px;margin:0}he
 
 <script src="engine.js"></script>
 <script src="puzzles.js"></script>
+<script src="practice.js"></script>
 <script src="code.js"></script>
 <script src="game.js"></script>
 </body>

@@ -14,6 +14,22 @@ const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; }
 const state = () => ({ G, opt, sel, noting });
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state())); } catch {} };
 
+// ── 技巧練習 ──
+// 練習盤面從「正要用到這個技巧」的那一刻開始，筆記已寫好。用題目本身認出是哪一題，所以存檔代碼不必改格式
+const drillOf = p => { for (const key in PRACTICE) { const i = PRACTICE[key].findIndex(x => x.p === p); if (i >= 0) return { key, i, ...PRACTICE[key][i], ...S.DRILLS[key] }; } return null; };
+let drill = null; // 正在練的技巧，一般題目是 null
+function startDrill(key, i) {
+  load('expert', PRACTICE[key][i].p);
+}
+let spotted = ['', 0];
+function spots() { // 現在盤面上看得到幾處，盤面沒變就不重算
+  const k = S.view(G.v, G.sol, G.e, G.n), id = drill.key + k;
+  if (spotted[0] !== id) spotted = [id, S.drillSpots(drill.key, G.v, k)];
+  return spotted[1];
+}
+const cleared = () => { try { return JSON.parse(localStorage.getItem('sudoku-practice')) || []; } catch { return []; } };
+function markCleared() { try { localStorage.setItem('sudoku-practice', JSON.stringify([...new Set([...cleared(), G.p])])); } catch {} }
+
 function newGame(lv) {
   const all = PUZZLES[lv], pool = all.filter(p => p !== G?.p);
   load(lv, pool[Math.floor(Math.random() * pool.length)]);
@@ -23,6 +39,11 @@ function load(lv, p) {
   run = null; fresh.clear();
   const v = [...p].map(Number);
   G = { lv, p, sol: S.solve(v), v, n: Array(81).fill(0), e: Array(81).fill(0), t: 0, miss: 0, done: false, undo: [], redo: [] };
+  drill = drillOf(p);
+  if (drill) {
+    for (const x of drill.e.match(/.../g) || []) G.e[+x.slice(0, 2)] |= bit(+x[2]); // 每三個字：格子兩位、數字一位
+    G.n = S.candidates(v).map((m, c) => m & ~G.e[c]);
+  }
   sel = -1; lit = 0; noting = false; paused = false; H = null;
   draw(); save();
 }
@@ -90,7 +111,12 @@ function alarm(c) {
 function finish() {
   if (G.done || G.v.includes(0)) return;
   if (G.v.every((d, c) => d === G.sol[c])) {
-    G.done = true; draw(); save();
+    G.done = true; if (drill) markCleared(); draw(); save();
+    if (drill) {
+      const next = drill.i + 1 < PRACTICE[drill.key].length, { key, i } = drill;
+      say('練習完成！', `${drill.name}，第 ${i + 1} 題，用時 ${clock()}` + (G.miss ? `，填錯 ${G.miss} 次。` : '。'), next ? '下一題' : '選其他技巧', () => next ? startDrill(key, i + 1) : openPractice(key));
+      return;
+    }
     say('完成了！', `${LEVELS[G.lv][0]}題，用時 ${clock()}` + (G.miss ? `，填錯 ${G.miss} 次。` : '。'), '再玩一題', () => $('dnew').showModal());
   } else say('還有地方不對', '格子都填滿了，但有數字填錯。按「提示」可以找出是哪幾格。', '繼續');
 }
@@ -169,7 +195,7 @@ const idea = name => IDEAS.find(([r]) => r.test(name))?.[1] || '';
 function askHint() {
   stopFill(); fresh.clear();
   if (G.done || paused) return;
-  const r = S.hints(G.v, G.sol, G.e, G.n);
+  const r = S.hints(G.v, G.sol, G.e, G.n, G.v.some((x, c) => !x && !G.n[c]) ? null : drill?.key);
   deck = [];
   if (r.wrong) H = { kind: 'wrong', cells: r.wrong, title: '先修正填錯的格子', where: `盤面上有 ${r.wrong.length} 格填錯了，繼續推下去會越走越偏。`, text: `填錯的是 ${r.wrong.map(S.cellName).join('、')}。清掉後再重新推一次。`, stage: 1, lane: 0, apply: '清除錯誤' };
   else if (!r.steps.length) H = { kind: 'none', title: '這一步超出提示範圍', where: '目前的技巧找不到下一步。', stage: 2, lane: 3 };
@@ -309,7 +335,11 @@ function draw() {
     b.setAttribute('aria-label', done ? `${d}，已完成` : `${d}，剩 ${Math.max(0, 9 - at.length)} 個`);
   }
   const off = G.done || paused;
-  $('lv').textContent = LEVELS[G.lv][0]; $('time').textContent = clock();
+  $('info').classList.toggle('drill', !!drill);
+  $('lv').innerHTML = drill ? `<span>練習：</span>${drill.name} ${drill.i + 1}/${PRACTICE[drill.key].length}` : LEVELS[G.lv][0];
+  const n = drill && !off ? spots() : 0;
+  $('spots').hidden = !drill || off; $('spots').classList.toggle('some', n > 0);
+  $('spots').textContent = n ? `現在有 ${n} 處` : '先用基本方法推進'; $('time').textContent = clock();
   $('miss').textContent = opt.alarm ? `錯誤 ${G.miss}` : '';
   $('pause').textContent = paused ? '繼續' : '暫停'; $('pause').disabled = G.done;
   $('undo').disabled = off || !G.undo.length; $('redo').disabled = off || !G.redo.length;
@@ -343,7 +373,7 @@ function draw() {
 
 // ── 存讀檔（代碼） ──
 const BEFORE = 'sudoku-before-load'; // 讀檔前那一局的代碼，讀錯了可以退回
-const started = () => G.v.some((x, c) => x !== +G.p[c]) || G.n.some(Boolean);
+const started = () => G.v.some((x, c) => x !== +G.p[c]) || (!drill && G.n.some(Boolean)) || G.undo.length > 0;
 const before = () => { try { return localStorage.getItem(BEFORE) || ''; } catch { return ''; } };
 const tell = text => { $('savemsg').textContent = text; };
 function openCodes() {
@@ -359,6 +389,7 @@ function loadCode(text) {
   if (!sol) { tell('代碼不完整或有錯，請重新複製整串再貼上。'); return; }
   if (started() && !G.done) try { localStorage.setItem(BEFORE, SaveCode.encode(G)); } catch {}
   G = { ...g, sol, done: g.v.every((d, c) => d === sol[c]), undo: [], redo: [] };
+  drill = drillOf(G.p);
   sel = -1; lit = 0; paused = false; H = null; fresh.clear();
   $('dsave').close(); draw(); save();
 }
@@ -369,6 +400,42 @@ async function copyCode() {
   try { await navigator.clipboard.writeText(box.value); good = true; } catch { try { good = document.execCommand('copy'); } catch {} }
   tell(good ? '已複製代碼。' : matchMedia('(pointer:coarse)').matches ? '代碼已選取，請長按它再選「複製」。' : '代碼已選取，請按 Ctrl＋C 複製。');
 }
+
+// ── 技巧練習選單：先選技巧，再選題 ──
+const DRILL_IDEAS = {
+  locked: '一個數字在某宮的位置全擠在同一條線，或在某條線的位置全擠在同一宮，另一邊的其他格就能刪掉它。',
+  pair: '同一列、行或宮裡，兩格剩下一模一樣的兩個數字，其他格就不能再用這兩個數字。',
+  hpair: '同一列、行或宮裡，有兩個數字只剩同樣的兩格能放，這兩格的其他筆記都能刪。',
+  triple: '三格加起來只有三個數字。每格不必三個都有，例如 12、23、13 也算。',
+  htriple: '三個數字只剩同樣的三格能放，這三格的其他筆記都能刪。這招少見，一題多半只用到一次。',
+  xwing: '某個數字在兩列都只剩兩格，而且上下對齊，那兩行的其他格就能刪。行和列對調也成立。',
+  finx: '差一點就是 X-Wing，只在某一宮多出一、兩格（鰭）。只能刪和鰭同宮、又在對齊線上的格子。',
+  sword: '把 X-Wing 擴成三條線：某個數字在三列裡只落在同樣三行，那三行的其他格就能刪。',
+  finsword: '差一點就是劍魚，只在某一宮多出一、兩格（鰭）。只能刪和鰭同宮、又在對齊線上的格子。',
+  sky: '某個數字在兩條平行線上都只剩兩格，一端對齊、另一端沒對齊。同時看得到沒對齊那兩格的格子能刪。',
+  kite: '某個數字在一列和一行都只剩兩格，而且各有一格在同一宮。同時看得到另外兩端的格子能刪。',
+  empty: '某個數字在一宮裡排成十字，再配上宮外剛好剩兩格的一條線，就能刪掉十字另一臂上的格子。',
+  color: '把某個數字剛好剩兩格的地方連起來，輪流塗兩種顏色。這裡的題目要連到五格以上才看得出來。',
+  rect: '四格圍成矩形、跨兩個宮，三格或兩格只剩同樣兩個數字。題目只有一個答案，所以四格不能都只剩這兩個數字。',
+  xy: '三格各剩兩個數字：中心 XY，兩翼 XZ 和 YZ。同時看得到兩翼的格子不能是 Z。',
+  xyz: '和 XY-Wing 很像，但中心剩 XYZ 三個數字。要同時看得到三格的格子才能刪 Z。',
+  w: '兩格剩下一模一樣的兩個數字，中間有一條線把其中一個數字連起來，就能用另一個數字去刪。',
+  xychain: '只走剩兩個數字的格子，一格推一格。頭尾是同一個數字時，同時看得到頭尾的格子不能是它。',
+};
+const GROUPS = [['基礎筆記', ['locked', 'pair', 'hpair', 'triple', 'htriple']], ['只看一個數字', ['xwing', 'finx', 'sword', 'finsword', 'sky', 'kite', 'empty', 'color']], ['看剩兩個候選數的格子', ['rect', 'xy', 'xyz', 'w', 'xychain']]];
+$('pkey').innerHTML = GROUPS.map(([g, keys]) => `<optgroup label="${g}">${keys.map(k => `<option value="${k}">${S.DRILLS[k].name}</option>`).join('')}</optgroup>`).join('');
+function openPractice(key) {
+  if (key) $('pkey').value = key;
+  listPractice();
+  $('dprac').showModal();
+}
+function listPractice() {
+  const key = $('pkey').value, done = cleared();
+  $('pidea').textContent = DRILL_IDEAS[key];
+  $('plist').innerHTML = PRACTICE[key].map((x, i) => `<button data-i="${i}"${x.p === G.p ? ' aria-current="true"' : ''}><b>第 ${i + 1} 題${done.includes(x.p) ? ' ✓' : ''}</b><small>約用到 ${x.uses} 次</small></button>`).join('');
+}
+$('pkey').addEventListener('change', listPractice);
+$('plist').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('dprac').close(); startDrill($('pkey').value, +b.dataset.i); } });
 
 // ── 事件 ──
 // 點格子：選取；再點一次取消。選到有數字的格子時，一併高亮相同數字
@@ -393,7 +460,8 @@ on('undo', () => travel('undo', 'redo')); on('redo', () => travel('redo', 'undo'
 on('smart', () => smart([sel])); on('smartall', () => smart([...Array(81).keys()]));
 on('auto', autoFill); on('paint', paint); on('hint', askHint); on('hnext', nextHint); on('hprev', () => turn(-1)); on('hmore', () => turn(1)); $('pageno').addEventListener('change', e => turn(e.target.value - deck.indexOf(H))); on('hall', () => smart(H.blank)); on('hclose', () => { H = null; draw(); });
 on('pause', () => togglePause(!paused));
-on('new', () => $('dnew').showModal()); on('set', () => $('dset').showModal());
+on('new', () => $('dnew').showModal());
+on('practice', () => { $('dnew').close(); openPractice(drill?.key); }); on('pback', () => { $('dprac').close(); $('dnew').showModal(); }); on('set', () => $('dset').showModal());
 on('save', openCodes); on('codecopy', copyCode); on('codeload', () => loadCode($('codein').value)); on('codeback', () => loadCode(before()));
 on('restart', () => { $('dnew').close(); load(G.lv, G.p); });
 $('levels').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('dnew').close(); newGame(b.dataset.lv); } });
@@ -449,7 +517,7 @@ addEventListener('pagehide', save);
 function start(data) {
   const d = data?.G ? data : read();
   for (const k in opt) { if (typeof d.opt?.[k] === 'boolean') opt[k] = d.opt[k]; $('o-' + k).checked = opt[k]; }
-  if (d.G?.v?.length === 81) { G = d.G; sel = d.sel ?? -1; noting = !!d.noting; draw(); }
+  if (d.G?.v?.length === 81) { G = d.G; drill = drillOf(G.p); sel = d.sel ?? -1; noting = !!d.noting; draw(); }
   else newGame('easy');
 }
 const hot = window.claude?.hot;
