@@ -250,10 +250,10 @@ const Sudoku = (() => {
       if (new Set(q.map(boxOf)).size !== 2) continue;
       for (const t of q) {
         const rest = q.filter(c => c !== t), m = k[rest[0]];
-        if (count(m) !== 2 || !rest.every(c => k[c] === m) || (k[t] & m) !== m || k[t] === m) continue;
+        if (count(m) !== 2 || !rest.every(c => k[c] === m) || !(k[t] & m) || !(k[t] & ~m)) continue; // 先刪掉其中一個數字後，另一個仍然成立
         const ds = digits(m);
         yield {
-          name: '唯一矩形', cells: q, units: [], on: rest.flatMap(c => ds.map(d => [c, d])), off: ds.map(d => [t, d]),
+          name: '唯一矩形', cells: q, units: [], on: rest.flatMap(c => ds.map(d => [c, d])), off: digits(k[t] & m).map(d => [t, d]),
           where: `${names(q)} 圍成一個矩形，留意候選數。`,
           text: `${names(rest)} 都只剩 ${list(ds)}。如果 ${cellName(t)} 也是 ${ds[0]} 或 ${ds[1]}，這四格的兩個數字可以互換，題目就會有兩個答案。正規數獨只有一個答案，所以 ${cellName(t)} 不能是這兩個數字。`,
         };
@@ -268,18 +268,22 @@ const Sudoku = (() => {
       // 底 (f1,f2) 和頂 (t1,t2) 各在一條線上：r1 < r2 或 c1 < c2 決定方向，避免重複
       for (const [f1, f2, t1, t2] of [...(c1 < c2 ? [[r1 * 9 + c1, r1 * 9 + c2, r2 * 9 + c1, r2 * 9 + c2]] : []), ...(r1 < r2 ? [[r1 * 9 + c1, r2 * 9 + c1, r1 * 9 + c2, r2 * 9 + c2]] : [])]) {
         const m = k[f1], q = [f1, f2, t1, t2];
-        if (count(m) !== 2 || k[f2] !== m || [t1, t2].some(c => (k[c] & m) !== m || k[c] === m) || new Set(q.map(boxOf)).size !== 2) continue;
+        if (count(m) !== 2 || k[f2] !== m || [t1, t2].some(c => !(k[c] & m) || !(k[c] & ~m)) || new Set(q.map(boxOf)).size !== 2) continue;
         const ds = digits(m), extra = (k[t1] | k[t2]) & ~m;
         const base = { name: '唯一矩形', cells: q, units: [], where: `${names(q)} 圍成一個矩形，留意候選數。` };
         const rule = `${names(q)} 圍成矩形，如果四格都只剩 ${list(ds)}，兩個數字可以互換，題目就會有兩個答案。`;
-        if (count(extra) === 1 && k[t1] === k[t2]) {
+        if (count(extra) === 1 && k[t1] === k[t2] && (k[t1] & m) === m) {
           const x = digits(extra)[0], off = PEERS[t1].filter(c => SEES[t2][c] && k[c] & extra);
           if (off.length) yield { ...base, on: [[t1, x], [t2, x]], off: off.map(c => [c, x]), text: `${rule}所以 ${names([t1, t2])} 至少有一格是多出來的 ${x}，同時看得到這兩格的格子都不能是 ${x}。` };
         }
-        for (const u of unitsOf(t1).filter(u => unitsOf(t2).includes(u))) for (const [a, b] of [ds, [ds[1], ds[0]]]) if (places(k, u, a).length === 2) yield {
-          ...base, units: [u], on: [[t1, a], [t2, a]], off: [[t1, b], [t2, b]],
-          text: `${rule}${unitName(u)}的 ${a} 只能放在 ${names([t1, t2])}，其中一格一定是 ${a}。如果另一格是 ${b}，就會變成可以互換的局面，所以這兩格都不能是 ${b}。`,
-        };
+        for (const u of unitsOf(t1).filter(u => unitsOf(t2).includes(u))) for (const [a, b] of [ds, [ds[1], ds[0]]]) {
+          const off = [t1, t2].filter(c => k[c] & bit(b)); // 其中一格先刪掉 b 之後，另一格仍然成立
+          if (!off.length || ![t1, t2].every(c => k[c] & bit(a)) || places(k, u, a).length !== 2) continue;
+          yield {
+            ...base, units: [u], on: [[t1, a], [t2, a]], off: off.map(c => [c, b]),
+            text: `${rule}${unitName(u)}的 ${a} 只能放在 ${names([t1, t2])}，其中一格一定是 ${a}。如果另一格是 ${b}，就會變成可以互換的局面，所以這兩格都不能是 ${b}。`,
+          };
+        }
       }
     }
   }
