@@ -433,7 +433,7 @@ const Sudoku = (() => {
             for (let p = from.get(b); p; p = from.get(p[0])) { links.unshift([p[0], path[0], p[1]]); path.unshift(p[0]); }
             if (path.length < 3 || path.length > maxNodes) continue;
             const clash = path.length % 2 === 1, evens = path.filter((_, i) => i % 2 === 0);
-            const off = clash ? (SEES[start][b] ? evens : []) : PEERS[start].filter(c => SEES[b][c] && k[c] & bit(d) && !path.includes(c));
+            const off = clash ? (SEES[start][b] ? evens : []) : PEERS[start].filter(c => SEES[b][c] && k[c] & bit(d)); // 路上的格子同時看得到兩端時也能刪
             if (off.length) found.push({ d, path, links, off, clash });
           }
         }
@@ -534,7 +534,7 @@ const Sudoku = (() => {
         if (!off.length) continue;
         const path = [];
         for (let q = id; q; q = from.get(q)) path.unshift(+q.split(',')[0]);
-        if (new Set(path).size === path.length && !off.some(q => path.includes(q))) found.push({ path, z, off });
+        if (new Set(path).size === path.length) found.push({ path, z, off });
       }
     }
     found.sort((p, q) => p.path.length - q.path.length);
@@ -583,7 +583,7 @@ const Sudoku = (() => {
     const { level, find } = DRILLS[drill], told = new Set(), covers = [];
     let n = 0;
     for (const s of [...find(v, k)].sort((a, b) => level === '進階' ? b.off.length - a.off.length : 0)) {
-      const off = s.off.map(String);
+      const off = s.set ? ['填 ' + s.set] : s.off.map(String); // 有些形狀繞一圈就能直接填
       if (level === '高階' ? off.every(x => told.has(x)) : covers.some(m => off.every(x => m.has(x)))) continue;
       n++; covers.push(new Set(off)); off.forEach(x => told.add(x));
     }
