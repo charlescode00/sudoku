@@ -433,7 +433,7 @@ const Sudoku = (() => {
             for (let p = from.get(b); p; p = from.get(p[0])) { links.unshift([p[0], path[0], p[1]]); path.unshift(p[0]); }
             if (path.length < 3 || path.length > maxNodes) continue;
             const clash = path.length % 2 === 1, evens = path.filter((_, i) => i % 2 === 0);
-            const off = clash ? (SEES[start][b] ? evens : []) : PEERS[start].filter(c => SEES[b][c] && k[c] & bit(d) && !path.includes(c));
+            const off = clash ? (SEES[start][b] ? evens : []) : PEERS[start].filter(c => SEES[b][c] && k[c] & bit(d)); // 路上的格子同時看得到兩端時也能刪
             if (off.length) found.push({ d, path, links, off, clash });
           }
         }
@@ -518,6 +518,80 @@ const Sudoku = (() => {
     ['高階', chain(true, 12)], ['高階', chain(false, 16)], ['高階', contradiction],
   ];
 
+  // ── 技巧練習 ─────────────────────────────────────────────
+  // XY 鏈：一路走只剩兩個候選數的格子，頭尾是同一個數字。三格的就是 XY-Wing，這裡只找四格以上
+  function* xyChain(v, k) {
+    const two = [...Array(81).keys()].filter(c => count(k[c]) === 2), found = [];
+    for (const a of two) for (const z of digits(k[a])) {
+      const first = [a, digits(k[a] & ~bit(z))[0]], from = new Map([[first.join(), null]]), queue = [[...first, 1]];
+      for (const [c, x, len] of queue) for (const b of two) {
+        if (!SEES[c][b] || !(k[b] & bit(x)) || b === a) continue;
+        const y = digits(k[b] & ~bit(x))[0], id = [b, y].join();
+        if (from.has(id)) continue;
+        from.set(id, [c, x].join()); queue.push([b, y, len + 1]);
+        if (y !== z || len < 3 || b < a) continue;
+        const off = PEERS[a].filter(q => SEES[b][q] && k[q] & bit(z));
+        if (!off.length) continue;
+        const path = [];
+        for (let q = id; q; q = from.get(q)) path.unshift(+q.split(',')[0]);
+        if (new Set(path).size === path.length) found.push({ path, z, off });
+      }
+    }
+    found.sort((p, q) => p.path.length - q.path.length);
+    for (const { path, z, off } of found) {
+      let d = z;
+      const nodes = path.flatMap(c => { const other = digits(k[c] & ~bit(d))[0], pair = [[c, d], [c, other]]; d = other; return pair; });
+      const [a, b] = [path[0], path[path.length - 1]];
+      yield {
+        name: 'XY 鏈（XY-Chain）', units: [], cells: path, on: nodes, off: off.map(c => [c, z]), chain: nodes,
+        where: `從 ${cellName(a)} 的 ${z} 開始，只走剩兩個候選數的格子。`,
+        text: `假設 ${cellName(a)} 不是 ${z}：${path.map((c, i) => `${cellName(c)}=${nodes[i * 2 + 1][1]}`).join(' → ')}。所以 ${cellName(a)} 和 ${cellName(b)} 至少有一格是 ${z}，同時看得到這兩格的格子都不能是 ${z}。`,
+      };
+    }
+  }
+
+  // 只留下符合條件的步驟；beyond 再扣掉更簡單的形狀就能刪的候選數，避免練到別的技巧
+  const only = (find, ok) => function* (v, k) { for (const s of find(v, k)) if (ok(s)) yield s; };
+  const beyond = (find, ...simpler) => function* (v, k) {
+    const told = new Set(simpler.flatMap(f => [...f(v, k)].flatMap(s => s.off.map(String))));
+    for (const s of find(v, k)) { const off = s.off.filter(x => !told.has(String(x))); if (off.length) yield { ...s, off }; }
+  };
+  const BASIC = [locked, nakedSet(2), hiddenSet(2), nakedSet(3)];
+  // 每項：name 名稱、level 難度、easier 輪到它之前先用完的技巧、find 找出盤面上的這個技巧
+  const DRILLS = {
+    locked: { name: '區塊摒除', level: '中階', easier: [], find: locked },
+    pair: { name: '顯性數對', level: '中階', easier: BASIC.slice(0, 1), find: nakedSet(2) },
+    hpair: { name: '隱性數對', level: '中階', easier: BASIC.slice(0, 2), find: hiddenSet(2) },
+    triple: { name: '顯性三數組', level: '中階', easier: BASIC.slice(0, 3), find: nakedSet(3) },
+    htriple: { name: '隱性三數組', level: '進階', easier: BASIC, find: hiddenSet(3) },
+    xwing: { name: 'X-Wing', level: '進階', easier: BASIC, find: fish(2) },
+    finx: { name: '帶鰭 X-Wing', level: '進階', easier: BASIC, find: beyond(finned(2), fish(2)) },
+    sword: { name: '劍魚', level: '進階', easier: BASIC, find: beyond(fish(3), fish(2)) },
+    finsword: { name: '帶鰭劍魚', level: '進階', easier: BASIC, find: beyond(finned(3), fish(2), finned(2), fish(3)) },
+    sky: { name: '摩天樓', level: '進階', easier: BASIC, find: only(chain(true, 4), s => s.name.startsWith('摩天樓')) },
+    kite: { name: '雙線風箏', level: '進階', easier: BASIC, find: only(chain(true, 4), s => s.name.startsWith('雙線風箏')) },
+    empty: { name: '空矩形', level: '進階', easier: BASIC, find: emptyRect },
+    color: { name: '染色法', level: '進階', easier: BASIC, find: beyond(only(coloring(81), s => s.cells.length > 4), coloring(4)) },
+    rect: { name: '唯一矩形', level: '進階', easier: BASIC, find: function* (v, k) { yield* uniqueRect(v, k); yield* uniqueRectRoof(v, k); } },
+    xy: { name: 'XY-Wing', level: '進階', easier: BASIC, find: wing(false) },
+    xyz: { name: 'XYZ-Wing', level: '進階', easier: BASIC, find: wing(true) },
+    w: { name: 'W-Wing', level: '進階', easier: BASIC, find: wWing },
+    xychain: { name: 'XY 鏈', level: '高階', easier: BASIC, find: beyond(xyChain, wing(false)) },
+  };
+  // 目前盤面上有幾處這個技巧，算法和 hints 省略重複的規則一致，所以數字會等於提示列出的頁數
+  function drillSpots(drill, v, k) {
+    const { level, find } = DRILLS[drill], told = new Set(), covers = [];
+    let n = 0;
+    for (const s of [...find(v, k)].sort((a, b) => level === '進階' ? b.off.length - a.off.length : 0)) {
+      const off = s.set ? ['填 ' + s.set] : s.off.map(String); // 有些形狀繞一圈就能直接填
+      if (level === '高階' ? off.every(x => told.has(x)) : covers.some(m => off.every(x => m.has(x)))) continue;
+      n++; covers.push(new Set(off)); off.forEach(x => told.add(x));
+    }
+    return n;
+  }
+  // 玩家眼中的候選數：扣掉提示已排除的和玩家刪掉的；漏掉答案的那格不採信筆記
+  const view = (v, sol, elim, notes) => candidates(v).map((m, c) => m & ~elim[c] & (notes[c] & bit(sol[c]) ? notes[c] : ALL));
+
   function findStep(v, k) {
     for (const [i, [level, find]] of TECHNIQUES.entries()) for (const s of find(v, k)) return { ...s, level, rank: i };
     return null;
@@ -526,13 +600,16 @@ const Sudoku = (() => {
   // v 盤面、sol 答案、elim 已證明可刪的候選數、notes 玩家筆記。
   // steps 列出目前盤面上所有能走的下一步，由好觀察到難觀察。
   // 候選數以玩家筆記為準（漏掉答案的那格除外），所以提示和畫面一致，玩家刪掉的也不會重複提示。
-  function hints(v, sol, elim, notes) {
+  // drill：練習中的技巧，排在最前面
+  function hints(v, sol, elim, notes, drill) {
     const wrong = v.flatMap((x, c) => x && x !== sol[c] ? [c] : []);
     if (wrong.length) return { wrong, elim, steps: [] };
     const base = candidates(v);
-    const k = base.map((m, c) => m & ~elim[c] & (notes[c] & bit(sol[c]) ? notes[c] : ALL));
+    const k = view(v, sol, elim, notes);
+    const order = [...TECHNIQUES.entries()];
+    if (DRILLS[drill]) order.unshift([-1, [DRILLS[drill].level, DRILLS[drill].find]]);
     const steps = [], covers = [], told = new Set(), key = ([c, d]) => c * 10 + d;
-    for (const [rank, [level, find]] of TECHNIQUES.entries()) {
+    for (const [rank, [level, find]] of order) {
       if (find === contradiction && steps.length) break; // 反證法是最後手段，有別的路就不給
       // 同一招裡刪得多的先列
       for (const s of [...find(v, k)].sort((a, b) => level === '進階' ? b.off.length - a.off.length : 0)) {
@@ -585,6 +662,6 @@ const Sudoku = (() => {
     return out;
   }
 
-  return { bit, count, digits, candidates, solve, findStep, hints, colorings, unitName, PEERS, UNITS, unitsOf, rowOf, colOf, boxOf, cellName };
+  return { bit, count, digits, candidates, solve, findStep, hints, view, DRILLS, drillSpots, colorings, unitName, PEERS, UNITS, unitsOf, rowOf, colOf, boxOf, cellName };
 })();
 if (typeof module !== 'undefined') module.exports = Sudoku;
